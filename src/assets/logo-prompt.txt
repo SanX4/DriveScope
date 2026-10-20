@@ -1,0 +1,7 @@
+Tool: built-in image_gen (not CLI fallback)
+Asset: DriveScope application logo
+
+Final prompt:
+Use case: logo-brand. Create one finished application logo for DriveScope, a sober Windows utility that analyzes drives, large files, folders and applications. Asset type: square desktop application icon, intended to remain clear at 16, 32, 48 and 256 pixels. Design a single flat geometric symbol that combines a compact storage-drive enclosure with a circular inspection/scope opening, integrated as one coherent silhouette, not separate overlapping clipart. A dark charcoal rounded-square tile with a thick, clean pale steel-blue symbol, restrained small white detail if useful. Match an understated dark desktop utility palette: charcoal #181a1d, steel blue #9ebcef, near-white #e6e8ec. Center the tile with only a small transparent margin around it, taking approximately 90 percent of the square canvas. Use bold simple geometry, optically balanced proportions and crisp edges, minimal detail; strong silhouette and contrast suitable for a Windows executable icon. Transparent background outside the tile, preserve genuine alpha. No words, no letters, no slogan, no mockup, no presentation sheet, no shadows, no glow, no gradients, no 3D, no circuit-board decoration, no sparkles, no watermark. Produce exactly one icon.
+
+The PNG was copied unchanged into this project. electron-builder's bundled icon conversion tool generated the multi-resolution ICO; no visual edits were applied after generation.

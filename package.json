@@ -1,0 +1,62 @@
+{
+  "name": "drivescope",
+  "version": "1.3.1",
+  "description": "A focused, local Windows drive scanner",
+  "author": "DriveScope",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "verify-ui": "electron . --verify-ui",
+    "build": "node build/build-release.js"
+  },
+  "devDependencies": {
+    "electron": "44.7.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "local.drivescope.desktop",
+    "productName": "DriveScope",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "src/scan-worker.js",
+      "src/scanner.js",
+      "src/features.js",
+      "src/filters.js",
+      "src/scan-fs.js",
+      "src/path-safety.js"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "src/assets/icon.ico",
+      "signExecutable": false
+    },
+    "portable": {
+      "artifactName": "DriveScope-${version}-Portable.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "DriveScope-${version}-Setup.exe",
+      "include": "build/installer.nsh",
+      "installerIcon": "src/assets/icon.ico",
+      "uninstallerIcon": "src/assets/icon.ico",
+      "uninstallDisplayName": "DriveScope"
+    }
+  }
+}

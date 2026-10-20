@@ -1,0 +1,105 @@
+# DriveScope
+
+## Version 1.3.1 — guided installation and file safety
+
+Current fixes retain version **1.3.1**. A large file is now **strictly greater than 200 MB** (200 × 1,024² bytes); exactly 200 MB is excluded. Folder totals continue to include small files and the folder overview retains its independent 10 MB minimum. Folder drill-down still shows small files.
+
+Identified hardware-driver packages from the Windows installed-package inventory appear in a separate **Drivers** tab and are excluded from **Applications**, including before a scan. Driver tools, control panels, Store apps and database connectors remain applications. Driver identification uses package names and known driver-store locations; this is not a complete PnP/Driver Store inventory. Entries without a location are counted but excluded from the selected-drive view. Driver packages cannot be recycled in this tab. Driver reports export separately. Setup and uninstall now stop if DriveScope is running and ask you to close it yourself; they never terminate the app automatically.
+
+Every tab supports Largest first, Smallest first, Name A–Z and Name Z–A. Date sorting is offered for file views, where modification dates exist. Sort choices remain selectable during rendering and are retained independently by view.
+
+Use **DriveScope-1.3.1-Setup.exe** for a guided, offline installation on 64-bit Windows. It installs for your Windows account, lets you choose a dedicated DriveScope folder, creates a Start menu entry, and offers an optional desktop shortcut and launch-on-finish checkbox. No Node.js installation is needed. Use Windows Installed Apps to uninstall. **DriveScope-1.3.1-Portable.exe** remains available for running without installation. Both builds share the current user’s existing DriveScope settings.
+
+Scanning and folder exploration only list folders and read metadata; they do not read file contents, write to scanned files, move or delete files, change attributes, or attempt repairs. Queued directory paths are resolved again before traversal. Links, exclusions and out-of-scope paths are skipped. Cancellation, access failures and worker termination preserve scanned data. Logical size measurements can change if another program changes files while scanning.
+
+Cleanup remains an explicit, separately confirmed action. Before recycling, DriveScope checks that each selected file still has its recorded identity, size, modification time and allowed location. Changed, linked, protected or out-of-scope files are refused. CSV export uses exclusive creation: choose a new name if the destination already exists. Existing files are never overwritten by report export.
+
+The installer requires an empty destination or the recognized registered installation. Application files changed after installation block an overwrite. A generated file manifest identifies package-owned files. Uninstall removes matching application files, preserves unrelated or modified files, skips linked directories, and retains application data and saved exclusions. A folder containing preserved files may remain after uninstall; a subsequent fresh install needs another empty folder. No recursive deletion of the installation directory is used.
+
+### Release verification
+
+- `npm test`: 29 tests cover threshold boundaries, driver classification/separation, sorting, scan invariants, hashes, Windows attributes, directory structure, repeated and custom scans, application measurement, exclusions, cancellation, worker termination, inaccessible/changed/disappeared files, junction replacement, cleanup checks and report collisions. Hashing is done by the test harness, never during normal scans.
+- `npm run verify-ui`: real worker scans and file-preservation checks with simulated native-dialog decisions and recycle calls. Tests cover denied/cancelled cleanup, changed-file rejection, exclusive report creation, views, filters, navigation, accessibility and layouts. No user files are recycled.
+- `powershell.exe -NoProfile -File build/verify-installer.ps1 -Workspace <workspace>`: actual install/reinstall/registered older-version upgrade/uninstall checks in a unique disposable directory. Checks both shortcut choices, unrelated file preservation, linked-folder rejection, application-data retention and registry cleanup. It refuses to run over an existing registered installation. Test sentinel directories remain under the workspace for inspection.
+
+The same-version replacement was also tested against the previous actual 1.3.1 installer: installed bytes matched the corrected build, the version stayed 1.3.1, and unrelated files survived update and uninstall. `build/verify-same-version.ps1` records that disposable-install journey.
+
+Packaging uses electron-builder’s NSIS include hooks, with a PowerShell safety helper and a manifest generated from the final packaged bytes. Installer hashes apply only to packaged application files. This helper needs the Windows PowerShell shipped with Windows. If validation fails, setup stops rather than using an unverified location. The current build is unsigned, and automatic updates are not enabled.
+
+
+## Version 1.3 — explore and report
+
+- **Folder drill-down:** In Folders, click a folder name or **Explore scan folder** to review its direct children inside DriveScope. Small files and empty folders are included. Folder totals include nested contents. Breadcrumbs return to previous folders; **All folders** returns to the overview. The folder icon and **Open in Explorer** keep Windows access available. Review scans run on demand, one at a time, with a Stop control. Each contents list retains its largest 2,000 children and labels partial/capped results.
+- **Modified dates:** Files show their modification date. Choose **Older than 6/12 months**, **Oldest modified first**, or **Newest modified first**. Folder contents also support file date filters; folders without a file modification timestamp disappear while an age filter is active. These filters act on retained results, not every file on the drive.
+- **Custom scans:** Expand **Scan scope & exclusions**, choose a folder on the selected drive, and run Quick or Full scan. Quick checks direct files and standard personal folders within that location; Full scans accessible descendants. **Entire drive** resets the scope. Application results for a custom scan are limited to install locations within its scope.
+- **Exclusions:** Add or remove folders in scan settings. They persist per drive letter in the current Windows user’s local DriveScope settings. They apply to the next scan, and folder exploration uses that scan’s exclusions. Excluded contents do not contribute to scanned totals; ancestor sizes are partial. Existing results keep their original scope until rescanned. Junctions and paths outside the chosen drive are rejected.
+- **CSV reports:** **Export view CSV** exports every retained result matching the current filters across all pages. When files are selected, **Export selected CSV** exports the selection, including selected rows hidden by filters. Choose the destination in the Windows save dialog. Reports include paths, byte sizes, UTC modification dates, size sources, partial flags, scan scope/mode/exclusions, coverage and result limits. Cancellation leaves the selection intact. Application entries sharing an install folder remain separate rows. CSV names are escaped as text for spreadsheet readers.
+
+All scans remain local and metadata-only. Folder exploration can take time for a large directory; it does not use an incomplete largest-file list as a complete tree.
+
+
+## Version 1.2 — dark interface redesign
+
+Apple-design principles guide the revised interface: a translucent structural sidebar, clear system typography, a live capacity ring, one unified summary, and anchored results controls. Files, Folders and Applications keep their existing scan behavior.
+
+Selection indicators and view changes use critically damped springs with a 0.34-second response. Retargeting preserves the current position and velocity; there is no input lock during motion. Springs stop scheduling frames after settling. Selected-file cleanup actions float at the bottom of the window while scrolling.
+
+Reduced motion snaps spring targets and removes animated progress. Reduced transparency uses solid surfaces; increased contrast defines surface boundaries. The layout adapts to narrow windows and enlarged text/page zoom.
+
+Use **Ctrl + Plus/Equals**, **Ctrl + Minus**, and **Ctrl + 0** to enlarge, reduce, and reset interface scale. Zoom ranges from 75% to 200%.
+
+The first four proposed features are implemented in 1.3. Remaining ideas are documented in `FEATURES.md`.
+
+## Version 1.1
+
+Choose **Files**, **Folders**, **Applications** or **Drivers** above the results. Each view supports independent size filters, sorting and search.
+
+- **Files** shows the largest 2,000 files of more than 200 MB. Names reveal the file in Explorer; selected files can be recycled after confirmation.
+- **Folders** shows up to 2,000 large folders, including all scanned nested contents and small files. The drive root is excluded. Parent/child sizes overlap, so do not add all folder rows together. Quick scan covers only its personal-folder scope; stopped scans, inaccessible contents and skipped links produce partial totals. Click a folder name to explore its contents inside DriveScope; the folder icon opens Explorer. This view does not delete folders.
+- **Applications** lists desktop and current-user Store apps whose installation location is on the selected drive. Windows installer estimates are labeled **Estimated**, absent estimates **Unknown**. A full scan replaces sizes with **Scanned folder** where accessible; inaccessible/partial folders remain labeled accordingly. Some desktop installation locations are inferred from their executable icon path and are labeled **inferred path**. These sizes represent that folder, not all app data, dependencies or caches. Multiple applications can share one folder, so their sizes may overlap. Entries without a known drive location are counted in the view note and excluded from the drive list. Portable apps without Windows registration are not inventoried.
+- **Manage applications** opens Windows' installed-app settings. Use its normal uninstaller to remove an application; installation folders are not recycled through DriveScope.
+- Version 1.1 introduced compact scan controls and a flat results table. Version 1.2 refines that layout and replaces its fixed-duration view transitions with interruptible springs. Windows' reduced-motion preference disables nonessential movement.
+
+Application inventory reads uninstall registry entries and `Get-AppxPackage`. It does not invoke `Win32_Product` or run registry-supplied uninstall commands. References: [Microsoft uninstall registry fields](https://learn.microsoft.com/en-us/windows/win32/msi/uninstall-registry-key) and [Store installation locations](https://devblogs.microsoft.com/oldnewthing/20171120-00/?p=97425).
+
+A local, dark Windows desktop app for finding large files and reviewing them in Explorer.
+
+## Run
+
+Double-click **DriveScope-1.3.1-Portable.exe** in the `release` folder. No installation, account or Node.js is needed for the packaged app. Windows may show a reputation prompt because this personal build is not code-signed.
+
+Version 1.1.1 adds a custom logo to the portable executable, application executable, app window and sidebar. The original transparent PNG and multi-resolution Windows icon are in `src/assets`. Generation details are in `logo-prompt.txt`. Resource editing is enabled independently of code signing, as described in [electron-builder Windows configuration](https://www.electron.build/v26/docs/win/).
+
+1. Choose one local or removable drive in the sidebar.
+2. Choose **Quick scan** or **Full scan**, then **Scan drive**.
+3. Review the large-file list, sorted by size. Click any name or folder arrow to open Explorer with that file selected.
+4. Filter by file name, folder, type, or minimum size. Results are paginated.
+5. Optionally select files and use **Move to Recycle Bin**. A native confirmation appears first. Nothing is deleted by scanning. Empty the Recycle Bin separately in Windows to reclaim space.
+
+## Scan behavior
+
+- **Quick:** files directly at the drive root, and Downloads, Documents, Desktop, Videos, Pictures, and Music folders at that root. On the current user's drive, also scans these folders in local user profiles. Redirected personal folders with different names or locations may require a full scan.
+- **Full:** all accessible folders on the chosen drive. Permission-denied entries are counted and skipped. The app does not request administrator access.
+- Exactly one scan can run at a time. The drive and mode are locked during scanning. **Stop scan** preserves partial results and labels them as such.
+- Files **strictly larger than 200 MB** are considered large. The **largest 2,000** are retained for a bounded memory footprint. The summary counts all matching files even when the list is capped.
+- Sizes use 1,024-byte units and show logical file lengths, not physical allocated size. Sparse files, compressed files, hard links and cloud placeholders can make these totals differ from drive usage. File contents are never read.
+- Junctions and symbolic links are skipped. Network drives are not listed.
+- A background worker, bounded metadata requests, a bounded heap, throttled progress events and paginated rendering keep the interface responsive. Actual scan speed depends on storage type, number of files and permissions; full scans are directory scans, not NTFS MFT scans.
+- Windows, Program Files, ProgramData, AppData, Recycle Bin, System Volume Information and files directly at the drive root can be inspected but cannot be recycled through this app. Changed files must be rescanned before cleanup.
+- No file uploads, telemetry, automatic cleanup or saved scan history.
+
+## Develop
+
+Requires Node.js and npm.
+
+```powershell
+npm ci
+npm start
+npm test
+npm run verify-ui
+npm run build
+```
+
+`npm test` checks traversal, thresholds, totals, largest-file retention, quick/full/custom scope, exclusions, date filters, CSV escaping, junction handling and cancellation. `npm run verify-ui` discovers real drives and uses disposable local fixtures to check filters, selections, mode changes, busy-state locking, IPC restrictions, focus and narrow layout. Native folder picker and save-dialog choices are simulated; worker traversal, preference persistence and CSV file writes are real. It does not recycle user files or launch Explorer. Native dialogs follow [Electron’s dialog API](https://www.electronjs.org/docs/latest/api/dialog).
+
+Electron's isolated renderer calls a small preload API; filesystem and Explorer operations live in the main process. See [Electron shell API](https://www.electronjs.org/docs/latest/api/shell) and [Electron security guidance](https://www.electronjs.org/docs/latest/tutorial/security/).

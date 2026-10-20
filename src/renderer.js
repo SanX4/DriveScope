@@ -1,0 +1,204 @@
+const $ = id => document.getElementById(id);
+const views = ['files', 'folders', 'applications','drivers'];
+const state = {drives: [], drive: null, mode: 'quick', view: 'files', running: false, stopping: false, cleaning: false, results: [], folderResults: [], applications: [], selected: new Set(), page: 0, stats: null, appLoading: false, appError: '', unlocated: 0, minimum: {files: '209715201', folders: '10485760', applications: '0',drivers:'0'}};
+Object.assign(state,{scope:null,exclusions:[],operating:false,browsing:false,detail:null,trail:[],drivers:[],unlocatedDrivers:0,sorts:{files:'size',folders:'size',applications:'size',drivers:'size'}});
+const PAGE = 60;
+const inventoryView=()=>['applications','drivers'].includes(state.view);
+const fileView = () => state.view === 'files' || !!state.detail;
+const currentFiles = () => source().filter(f=>f.itemType === 'file');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const viewIndicator = driveMotion.indicator($('view-indicator'), document.querySelector('.view-tabs'), () => $('view-'+state.view));
+const modeIndicator = driveMotion.indicator($('mode-indicator'), document.querySelector('.scan-options'), () => $(state.mode));
+const contentSpring = new driveMotion.Spring([1,0], ([opacity,y]) => {$('results-body').style.opacity = opacity; $('results-body').style.transform = `translateY(${y}px)`;});
+const noticeSpring = new driveMotion.Spring([1,0], ([opacity,y]) => {$('notice').style.opacity = opacity; $('notice').style.transform = `translateY(${y}px)`;});
+const paths = {drive: 'M4 5h16v14H4zM4 14h16M8 17h1M12 17h4', file: 'M5 3h9l5 5v13H5zM14 3v6h5M8 13h8M8 17h6', folder: 'M3 7h7l2 2h9v11H3zM3 7V4h7l2 3', application: 'M4 4h16v16H4zM4 9h16M8 6.5h.1M11 6.5h.1', open: 'M3 7h7l2 2h9v11H3zM3 7V4h7l2 3'};
+function icon(name, cls = '') {const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('class', cls); const p = document.createElementNS(svg.namespaceURI, 'path'); p.setAttribute('d', paths[name]); svg.append(p); return svg;}
+function size(n) {if (!Number.isFinite(n)) return 'Unknown'; if (!n) return '0 B'; const units = ['B','KB','MB','GB','TB']; const i = Math.min(4, Math.floor(Math.log(n) / Math.log(1024))); return `${(n / 1024 ** i).toFixed(i < 2 ? 0 : 1)} ${units[i]}`;}
+function notice(message) {const wasHidden = $('notice').hidden; $('notice-text').textContent = message; $('notice').hidden = false; if (wasHidden && !reducedMotion.matches) {noticeSpring.value = [.85,6]; noticeSpring.velocity = [0,0]; noticeSpring.paint(noticeSpring.value);} noticeSpring.to([1,0]);}
+$('dismiss-notice').onclick = () => {$('notice').hidden = true;};
+function drawDrives() {
+  $('drives').replaceChildren();
+  for (const d of state.drives) {
+    const b = document.createElement('button'); b.className = 'drive' + (state.drive?.root === d.root ? ' chosen' : ''); b.disabled = state.running || state.cleaning || state.browsing || state.operating; b.setAttribute('aria-pressed', String(state.drive?.root === d.root));
+    const top = document.createElement('div'); top.className = 'drive-top'; const title = document.createElement('span'); const strong = document.createElement('strong'); strong.textContent = d.root.slice(0,2); const label = document.createElement('span'); label.className = 'disk-label'; label.textContent = d.label; title.append(strong,label); top.append(icon('drive','disk-icon'),title);
+    const cap = document.createElement('div'); cap.className = 'drive-capacity'; cap.textContent = `${size(d.free)} free of ${size(d.total)}`;
+    const meter = document.createElement('progress'); meter.max = d.total; meter.value = d.total - d.free; meter.setAttribute('aria-label','Used capacity'); b.append(top,cap,meter); b.onclick = () => choose(d); $('drives').append(b);
+  }
+}
+function capacity() {if (!state.drive) return; const d = state.drive; const used = Math.max(0,Math.min(1,(d.total-d.free)/d.total)); $('drive-crumb').textContent = `${d.label} (${d.root.slice(0,2)})`; $('free').textContent = size(d.free); $('capacity').textContent = `${size(d.total-d.free)} used of ${size(d.total)}`; $('free-note').textContent = `of ${size(d.total)} capacity`; $('used-percent').firstChild.nodeValue = `${Math.round(used*100)}%`; $('usage-arc').setAttribute('stroke-dasharray',`${used*2*Math.PI*42} ${2*Math.PI*42}`); $('usage-graphic').setAttribute('aria-label',`${Math.round(used*100)} percent of the selected drive used`);}
+function choose(d) {
+  if (state.running || state.cleaning || state.browsing || state.operating) return;
+  const changed = state.drive?.root !== d.root; state.drive = d;
+  if (changed) {state.results = []; state.folderResults = []; state.applications = [];state.drivers=[];state.unlocatedDrivers=0; state.stats = null; state.selected.clear(); state.page = 0; state.appError = ''; state.scope=null;state.detail=null;state.trail=[]; loadSettings(d.root); $('status').textContent = 'Ready to scan ' + d.root; $('elapsed').textContent = 'Not scanned'; renderStats(); loadApplications(d.root);}
+  capacity(); drawDrives(); renderFiles();
+}
+async function loadApplications(root) {
+  state.appLoading = true; renderFiles();
+  try {const data = await window.driveScope.applications(root); if (state.drive?.root !== root || state.running || state.stats) return; state.applications = data.apps.sort((a,b) => (b.size ?? -1) - (a.size ?? -1)); state.drivers=data.drivers || [];state.unlocatedDrivers=data.unlocatedDrivers || 0;state.unlocated = data.unlocated; state.appError = '';}
+  catch(e) {if (state.drive?.root === root) state.appError = 'Application inventory unavailable. ' + e.message;}
+  finally {if (state.drive?.root === root) {state.appLoading = false; renderFiles();}}
+}
+async function loadDrives() {try {$('refresh').disabled = true; const previous = state.drive?.root; state.drives = await window.driveScope.drives(); if (!state.drives.length) {state.drive = null; $('drives').textContent = 'No local drives available.'; controls(); return;} choose(state.drives.find(d => d.root === previous) || state.drives[0]);} catch(e) {notice('Could not load drives: ' + e.message);} finally {controls();}}
+function controls() {extraControls();const busy = state.running || state.cleaning || state.browsing || state.operating; $('scan').disabled = !state.drive || state.cleaning || state.operating || state.stopping; $('scan').textContent = state.browsing ? (state.stopping ? 'Stopping…' : 'Stop folder scan') : state.running ? (state.stopping ? 'Stopping…' : 'Stop scan') : 'Scan drive'; $('quick').disabled = busy; $('full').disabled = busy; $('refresh').disabled = busy; $('trash').disabled = busy || !state.selected.size || !fileView(); $('select-page').disabled = busy || !filtered().length || !fileView(); for (const b of document.querySelectorAll('.drive')) b.disabled = busy;}
+function scopeModeNote() {$('mode-note').textContent=state.mode==='quick' ? (state.scope ? 'Direct files and standard personal folders' : 'Personal folders and drive root') : (state.scope ? 'All accessible folders in this location' : 'All accessible folders on this drive');}
+function mode(value) {state.mode = value; for (const m of ['quick','full']) {$(m).classList.toggle('selected',m === value); $(m).setAttribute('aria-pressed',String(m === value));} scopeModeNote(); modeIndicator.update();}
+function view(value) {
+  if(state.browsing || state.operating) return;
+  if(state.detail && state.view===value) {leaveFolder();return;}
+  if(state.detail) {state.detail=null;state.trail=[];$('minimum').value=state.minimum.folders;}
+  if (state.view === value) return;
+  state.minimum[state.view] = $('minimum').value; state.sorts[state.view]=$('sort').value;state.view = value;$('sort').value=state.sorts[value]; state.page = 0; state.selected.clear(); $('minimum').value = state.minimum[value]; $('search').value = ''; renderFiles();
+  if (!contentSpring.active && !reducedMotion.matches) {contentSpring.value = [.94,4]; contentSpring.velocity = [0,0]; contentSpring.paint(contentSpring.value);}
+  contentSpring.to([1,0]);
+}
+function source() {if(state.detail) return state.detail.children; return state.view === 'files' ? state.results : state.view === 'folders' ? state.folderResults : state.view==='drivers' ? state.drivers : state.applications;}
+function filterConfig() {return {query:$('search').value,minimum:Number($('minimum').value),kind:state.view==='files' ? $('kind').value : 'all',olderMonths:fileView() ? Number($('age').value) : 0,sort:$('sort').value};}
+function filtered() {return driveFilters.filterRows(source(),filterConfig());}
+async function reveal(p) {try {await window.driveScope.reveal(p);} catch(e) {notice('Could not open folder: ' + e.message);}}
+function configureView() {
+  for (const v of views) {const b = $('view-'+v); b.setAttribute('aria-selected', String(v === state.view)); b.tabIndex = v === state.view ? 0 : -1;}
+  viewIndicator.update();
+  $('count-drivers').textContent=state.drivers.length.toLocaleString();$('count-files').textContent = state.results.length.toLocaleString(); $('count-folders').textContent = state.folderResults.length.toLocaleString(); $('count-applications').textContent = state.applications.length.toLocaleString();
+  $('results-body').setAttribute('aria-labelledby', 'view-'+state.view); $('results-table').classList.toggle('readonly',!fileView()); $('kind').hidden = state.view !== 'files'; $('trash').hidden = !fileView(); $('manage-apps').hidden = state.view !== 'applications';
+  $('search').placeholder = 'Search ' + (state.detail ? 'folder contents' : state.view) + ' or paths'; $('type-heading').textContent = state.detail ? 'Type / contents' : state.view === 'files' ? 'Type' : state.view === 'folders' ? 'Contents' : 'Publisher';
+  configureExtras(); const cap = state.stats?.limit || 2000;
+  if(state.detail) {$('results-note').textContent=`Direct children, including small files. Folder names explore contents; file names open Explorer. ${state.detail.childCount>state.detail.limit ? 'Showing the largest '+state.detail.limit+' children.' : ''} ${Number($('age').value) ? 'Date filter shows files only.' : ''}`; return;}
+  if(state.view==='drivers') {$('results-note').textContent=`Identified driver packages registered in Windows with a location on this drive. Estimates and shared folders may overlap. Drivers are not removed by this app.${state.unlocatedDrivers ? ' '+state.unlocatedDrivers+' packages without a drive location are excluded.' : ''}`;return;}
+  $('results-note').textContent = state.view === 'files' ? `Click a file name to show it in Explorer. Modification date does not mean last used.${state.stats?.largeCount > cap ? ` Showing the largest ${cap.toLocaleString()} files.` : ''}` : state.view === 'folders' ? `Includes nested scanned contents. Parent and child folders overlap.${state.stats?.folderCount > cap ? ` Showing the largest ${cap.toLocaleString()} folders.` : ''}` : `${state.appError || 'Estimated sizes come from Windows. Full scan measures accessible install folders; shared folders may overlap.'}${state.unlocated ? ` ${state.unlocated} entries without a drive location are excluded.` : ''}`;
+}
+function renderFiles() {
+  configureView(); const list = filtered(); state.page = Math.min(state.page,Math.max(0,Math.ceil(list.length/PAGE)-1)); const slice = list.slice(state.page*PAGE,(state.page+1)*PAGE); const fragment = document.createDocumentFragment();
+  for (const f of slice) {
+    const isFile=f.itemType==='file'; const isFolder=f.itemType==='folder'; const tr = document.createElement('tr'); tr.className = 'type-'+f.kind.toLowerCase().replace(/[^a-z]/g,''); tr.classList.toggle('selected-row',fileView() && state.selected.has(f.path)); const checkCell = document.createElement('td'); const check = document.createElement('input'); check.type = 'checkbox'; check.checked = state.selected.has(f.path); check.disabled = state.running || state.cleaning || state.browsing || state.operating || !fileView() || !isFile; check.setAttribute('aria-label','Select '+f.name); check.onchange = () => {check.checked ? state.selected.add(f.path) : state.selected.delete(f.path); tr.classList.toggle('selected-row',check.checked); selection();}; checkCell.append(check);
+    const nameCell = document.createElement('td'); const content = document.createElement('div'); content.className = 'name-content'; const text = document.createElement('div'); const link = document.createElement('button'); link.className = 'file-link'; link.textContent = f.name; link.title = (isFolder ? 'Explore contents: ' : 'Open folder: ')+f.path; link.disabled=isFolder && (state.running || state.browsing || state.operating); link.onclick = () => isFolder ? explore(f.path) : reveal(f.path); const loc = document.createElement('span'); loc.className = 'file-path'; loc.textContent = f.path; loc.title = f.path; text.append(link,loc); if(isFile && Number.isFinite(f.modified)) {const date=document.createElement('small');date.className='modified-date';date.textContent='Modified '+new Date(f.modified).toLocaleDateString();date.title=new Date(f.modified).toLocaleString();text.append(date);} content.append(icon(isFile ? 'file' : isFolder ? 'folder' : 'application','item-icon'),text); nameCell.append(content);
+    const type = document.createElement('td'); type.className = 'kind-pill'; type.textContent = isFile ? f.kind : isFolder ? `${f.files.toLocaleString()} files` : f.publisher || f.kind;
+    if (inventoryView() && f.version) {const version = document.createElement('small'); version.textContent = f.version; type.append(version);}
+    const bytes = document.createElement('td'); bytes.className = 'file-size'; bytes.textContent = size(f.size);
+    if (inventoryView() || f.partial) {const hint = document.createElement('small'); hint.textContent = inventoryView() ? f.sizeSource + (f.inferred ? ' · inferred path' : '') : 'Partial contents'; bytes.append(hint);}
+    const openCell = document.createElement('td'); openCell.className = 'open-col'; const open = document.createElement('button'); open.className = 'folder-button'; open.title = 'Open folder'; open.setAttribute('aria-label','Open folder for '+f.name); open.append(icon('open')); open.onclick = () => reveal(f.path); openCell.append(open); tr.append(checkCell,nameCell,type,bytes,openCell); fragment.append(tr);
+  }
+  $('files').replaceChildren(fragment); $('empty').hidden = !!list.length; $('page-info').textContent = list.length ? `${state.page*PAGE+1}–${Math.min((state.page+1)*PAGE,list.length)} of ${list.length.toLocaleString()} ${state.detail ? 'items' : state.view}` : 'No results'; $('previous').disabled = state.page === 0; $('next').disabled = (state.page+1)*PAGE >= list.length;
+  if (!list.length) {$('empty').querySelector('h2').textContent = inventoryView() ? state.appLoading ? 'Loading applications…' : 'No '+state.view+' in this view' : state.browsing ? 'Reviewing folder…' : state.detail ? 'No matching items' : state.stats ? state.running ? 'Scanning…' : 'No matching '+state.view : 'No scan results'; $('empty').querySelector('p').textContent = inventoryView() ? state.appError || 'Try another drive or a lower size filter.' : state.detail ? 'This folder is empty, or its direct children do not match your filters.' : state.stats ? 'Try a lower size filter or run a full scan.' : 'Choose a scan mode and scan the selected drive.';}
+  selection(); controls();
+}
+function selection() {
+  const chosen = currentFiles().filter(f => state.selected.has(f.path));
+  document.body.classList.toggle('has-selection',fileView() && chosen.length>0);
+  $('selected-count').textContent = fileView() ? chosen.length ? `${chosen.length} selected · ${size(chosen.reduce((n,f) => n+f.size,0))}` : 'No files selected' : state.view === 'folders' ? 'Open a folder to review its contents' : state.view==='drivers' ? 'Driver packages are shown for review' : 'Manage installed applications in Windows';
+  $('cleanup-note').textContent = fileView() ? 'Selected files are moved to Recycle Bin after confirmation.' : state.view === 'folders' ? 'Folder sizes reflect this scan’s scope. Folders are not removed by this app.' : state.view==='drivers' ? 'Driver packages cannot be recycled through DriveScope.' : 'Use the Windows uninstaller to remove an application.';
+  const slice = filtered().slice(state.page*PAGE,(state.page+1)*PAGE).filter(f=>f.itemType==='file'); const n = slice.filter(f => state.selected.has(f.path)).length; $('select-page').checked = slice.length > 0 && n === slice.length; $('select-page').indeterminate = n > 0 && n < slice.length; $('trash').disabled = state.running || state.cleaning || state.browsing || state.operating || !chosen.length || !fileView();
+}
+function renderStats() {const s = state.stats; $('large-bytes').textContent = s ? size(s.largeBytes) : '—'; $('large-count').textContent = s ? `${s.largeCount.toLocaleString()} files > 200 MB` : 'More than 200 MB'; $('file-count').textContent = s ? s.files.toLocaleString() : '—'; $('folders').textContent = s ? `${s.folders.toLocaleString()} folders · ${size(s.bytes)}` : 'No scan yet';}
+window.driveScope.progress(data => {
+  if (data.error) {state.running = false; state.stopping = false; $('activity').hidden = true; $('status').textContent = 'Scan failed'; notice(data.error); drawDrives(); renderFiles(); return;}
+  state.stats = data; state.results = data.results || []; state.folderResults = data.folderResults || []; state.applications = data.applications || [];state.drivers=data.drivers || [];state.unlocatedDrivers=data.unlocatedDrivers || 0; state.unlocated = data.unlocated || 0; state.appLoading = false; state.appError = data.inventoryError || ''; renderStats();
+  const seconds = Math.floor(data.elapsed/1000); $('elapsed').textContent = `${Math.floor(seconds/60)}m ${seconds%60}s`;
+  if (data.done) {state.running = false; state.stopping = false; $('activity').hidden = true; $('status').textContent = `${data.cancelled ? 'Stopped · partial results' : 'Scan complete'} · ${data.skipped.toLocaleString()} inaccessible · ${data.links.toLocaleString()} links skipped`; drawDrives();}
+  else {$('status').textContent = 'Scanning '+data.current; $('status').title = data.current;}
+  renderFiles();
+});
+$('scan').onclick = async () => {
+  if (state.running || state.browsing) {state.stopping = true; controls(); try {await window.driveScope.cancel();} catch(e) {notice(e.message); state.stopping = false; controls();} return;}
+  if (!state.drive) return; state.detail=null;state.trail=[];state.running = true; state.stopping = false; state.stats = null; state.results = []; state.folderResults = []; state.selected.clear(); state.page = 0; $('activity').hidden = false; $('status').textContent = `Starting ${state.mode} scan…`; renderStats(); renderFiles(); drawDrives();
+  try {await window.driveScope.start({root:state.drive.root,scope:state.scope || state.drive.root,mode:state.mode});} catch(e) {state.running = false; $('activity').hidden = true; notice(e.message); drawDrives(); renderFiles();}
+};
+$('quick').onclick = () => mode('quick'); $('full').onclick = () => mode('full'); $('refresh').onclick = loadDrives;
+for (const v of views) {$('view-'+v).onclick = () => view(v); $('view-'+v).onkeydown = e => {let i = views.indexOf(v); if (e.key === 'ArrowRight') i = (i+1)%views.length; else if(e.key === 'ArrowLeft') i = (i+views.length-1)%views.length; else if(e.key === 'Home') i = 0; else if(e.key === 'End') i = views.length-1; else return; e.preventDefault(); view(views[i]); $('view-'+views[i]).focus();};}
+for (const id of ['search','kind','minimum','age','sort']) $(id).addEventListener(id === 'search' ? 'input' : 'change', () => {state.page = 0; renderFiles();});
+$('previous').onclick = () => {state.page--; renderFiles();}; $('next').onclick = () => {state.page++; renderFiles();};
+$('select-page').onchange = () => {for (const f of filtered().slice(state.page*PAGE,(state.page+1)*PAGE).filter(f=>f.itemType==='file')) {$('select-page').checked ? state.selected.add(f.path) : state.selected.delete(f.path);} renderFiles();};
+$('manage-apps').onclick = async () => {try {await window.driveScope.manageApps();} catch(e) {notice(e.message);}};
+$('trash').onclick = async () => {
+  state.cleaning = true; renderFiles();
+  try {
+    const result = await window.driveScope.trash([...state.selected]);
+    if (!result.cancelled) {
+      const removed = new Set(result.removed); const removedFiles = state.results.filter(f => removed.has(f.path)); state.results = state.results.filter(f => !removed.has(f.path)); for (const p of removed) state.selected.delete(p);
+      if(state.detail) {state.detail.children=state.detail.children.filter(f=>!removed.has(f.path)).map(f=>({...f,partial:true}));state.detail.cancelled=true;}
+      if (state.stats) {state.stats.largeBytes -= removedFiles.reduce((n,f)=>n+f.size,0); state.stats.largeCount -= removedFiles.length; renderStats();}
+      // Recycle Bin keeps the bytes on the drive; preserve measured sizes as historical scan data.
+      if (removed.size) {state.folderResults = state.folderResults.map(f => ({...f, partial:true})); state.applications = state.applications.map(a => a.sizeSource === 'Scanned folder' ? {...a,sizeSource:'Previous scan'} : a);}
+      notice(`${removed.size} files moved to Recycle Bin.`+(result.failed.length ? ` ${result.failed.length} could not be moved: ${result.failed[0].error}` : '')+' Empty Recycle Bin in Windows to reclaim space. Scan again to refresh folder sizes.');
+      state.drives = await window.driveScope.drives(); state.drive = state.drives.find(d=>d.root === state.drive.root) || state.drive; capacity();
+    }
+  } catch(e) {notice(e.message);} finally {state.cleaning = false; drawDrives(); renderFiles();}
+};
+function extraControls() {
+  const busy=state.running || state.cleaning || state.browsing || state.operating;
+  for(const id of ['choose-folder','reset-scope','add-exclusion']) $(id).disabled=busy || !state.drive;
+  for(const b of document.querySelectorAll('#exclusion-list button,#breadcrumbs button')) b.disabled=busy;
+  for(const v of views) $('view-'+v).disabled=state.browsing || state.operating;
+  $('export').textContent=state.selected.size ? 'Export selected CSV' : 'Export view CSV';
+  $('browse-scope').hidden=state.view!=='folders' || !!state.detail || !state.stats;
+  $('browse-scope').disabled=busy;
+  $('export').disabled=busy || (!filtered().length && !state.selected.size) || !(state.stats || state.detail);
+}
+function configureExtras() {
+  $('age-control').hidden=!fileView();
+  for(const option of $('sort').options) {option.disabled=false;option.hidden=option.value.startsWith('modified-') && !fileView();}
+  if(!fileView() && $('sort').value.startsWith('modified-')) $('sort').value=state.sorts[state.view]?.startsWith('modified-') ? 'size' : state.sorts[state.view] || 'size';
+  $('size-heading').textContent=$('sort').value==='size' ? 'Size ↓' : 'Size';
+  $('scan-scope-note').textContent=state.stats ? `Scanned: ${state.stats.scope || state.drive?.root} · ${state.stats.mode || state.mode} · ${(state.stats.exclusions || []).length} exclusions` : '';
+  $('scan-scope-note').title=$('scan-scope-note').textContent;
+  $('breadcrumbs').hidden=!state.detail; $('folder-details').hidden=!state.detail;
+  $('breadcrumbs').replaceChildren();
+  if(state.detail) {
+    const back=document.createElement('button');back.className='small-button';back.textContent='All folders';back.onclick=()=>leaveFolder();$('breadcrumbs').append(back);
+    for(const [i,p] of state.trail.entries()) {const b=document.createElement('button');b.className='small-button';b.textContent=p.split(/[\\/]/).filter(Boolean).at(-1) || p;b.title=p;b.setAttribute('aria-current',i===state.trail.length-1?'location':'false');b.onclick=()=>explore(p);$('breadcrumbs').append(b);}
+    $('folder-title').textContent=state.detail.scope;
+    $('folder-summary').textContent=`${size(state.detail.bytes)} · ${state.detail.files.toLocaleString()} files in nested contents · ${state.detail.childCount.toLocaleString()} direct children · ${state.detail.cancelled || state.detail.skipped || state.detail.links || state.detail.excluded ? 'Partial contents' : 'Complete'}${state.detail.excluded ? ' · '+state.detail.excluded+' excluded' : ''}${state.detail.skipped ? ' · '+state.detail.skipped+' inaccessible' : ''}${state.detail.links ? ' · '+state.detail.links+' links skipped' : ''}`;
+  }
+}
+function leaveFolder() {if(state.browsing || state.operating) return;state.detail=null;state.trail=[];state.selected.clear();state.page=0;$('minimum').value=state.minimum.folders;$('age').value='0';renderFiles();}
+async function explore(p) {
+  if(state.running || state.browsing || state.cleaning || state.operating) return;
+  state.browsing=true;state.stopping=false;state.selected.clear();$('activity').hidden=false;$('status').textContent='Reviewing folder…';drawDrives();renderFiles();
+  try {
+    const data=await window.driveScope.browse(p);
+    if(!state.detail) {state.minimum.folders=$('minimum').value;state.trail=[data.scope];}
+    else {const i=state.trail.indexOf(data.scope);state.trail=i>=0 ? state.trail.slice(0,i+1) : [...state.trail,data.scope];}
+    state.detail=data;state.page=0;$('minimum').value='0';$('search').value='';$('age').value='0';$('sort').value='size';
+    $('status').textContent=data.cancelled ? 'Folder scan stopped · partial contents' : 'Folder review complete';
+  } catch(e) {notice('Could not review folder: '+e.message);$('status').textContent='Folder review failed';}
+  finally {state.browsing=false;state.stopping=false;$('activity').hidden=true;drawDrives();renderFiles();}
+}
+window.driveScope.browseProgress(data=>{$('status').textContent='Reviewing '+data.current;$('status').title=data.current;});
+function renderSettings() {
+  scopeModeNote();
+  $('scope-path').textContent=state.scope || 'Entire selected drive';$('scope-path').title=state.scope || state.drive?.root || '';$('reset-scope').hidden=!state.scope;
+  $('exclusion-count').textContent=state.exclusions.length;$('exclusion-list').replaceChildren();
+  for(const p of state.exclusions) {const li=document.createElement('li');const span=document.createElement('span');span.textContent=p;span.title=p;const b=document.createElement('button');b.className='small-button';b.textContent='Remove';b.setAttribute('aria-label','Remove exclusion '+p);b.onclick=()=>persistExclusions(state.exclusions.filter(e=>e!==p));li.append(span,b);$('exclusion-list').append(li);}
+  controls();
+}
+async function loadSettings(root) {
+  state.operating=true;state.exclusions=[];renderSettings();
+  try {const data=await window.driveScope.settings(root);if(state.drive?.root===root) state.exclusions=data.exclusions;}
+  catch(e) {notice('Could not load exclusions: '+e.message);}
+  finally {state.operating=false;renderSettings();drawDrives();}
+}
+async function persistExclusions(exclusions) {
+  state.operating=true;renderSettings();drawDrives();
+  try {const data=await window.driveScope.saveExclusions({root:state.drive.root,exclusions});state.exclusions=data.exclusions;notice('Exclusions saved. They apply to the next scan.');}
+  catch(e) {notice('Could not save exclusions: '+e.message);}
+  finally {state.operating=false;renderSettings();drawDrives();}
+}
+async function pickFolder(exclusion) {
+  state.operating=true;controls();drawDrives();
+  let chosen;
+  try {chosen=await window.driveScope.pickFolder(state.drive.root);if(chosen && !exclusion) state.scope=chosen;}
+  catch(e) {notice(e.message);}
+  finally {state.operating=false;renderSettings();drawDrives();}
+  if(chosen && exclusion) await persistExclusions([...new Set([...state.exclusions,chosen])]);
+}
+$('choose-folder').onclick=()=>pickFolder(false);$('add-exclusion').onclick=()=>pickFolder(true);
+$('reset-scope').onclick=()=>{state.scope=null;renderSettings();};
+$('open-current-folder').onclick=()=>reveal(state.detail.scope);
+$('browse-scope').onclick=()=>explore(state.stats.scope);
+$('export').onclick=async()=>{
+  const rows=filtered();const selected=source().filter(f=>state.selected.has(f.path));
+  state.operating=true;controls();drawDrives();
+  try {const exporting=selected.length ? selected : rows;const result=await window.driveScope.export({view:state.detail ? 'contents' : state.view,paths:exporting.map(f=>f.path),names:inventoryView() ? exporting.map(f=>f.name) : undefined});if(!result.cancelled) notice(`Exported ${result.count} rows to ${result.path}`);}
+  catch(e) {notice('Could not export report: '+e.message);}
+  finally {state.operating=false;controls();drawDrives();}
+};
+loadDrives();
