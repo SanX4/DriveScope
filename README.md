@@ -12,13 +12,15 @@ Use **DriveScope-1.3.1-Setup.exe** for a guided, offline installation on 64-bit 
 
 Scanning and folder exploration only list folders and read metadata; they do not read file contents, write to scanned files, move or delete files, change attributes, or attempt repairs. Queued directory paths are resolved again before traversal. Links, exclusions and out-of-scope paths are skipped. Cancellation, access failures and worker termination preserve scanned data. Logical size measurements can change if another program changes files while scanning.
 
+DriveScope has two scan engines with the same read-only rules. The default is a small native helper (`drivescope-scan.exe`, written in Rust) that asks Windows for each folder's listing in bulk and gets names, sizes, dates, attributes and file IDs without opening any file; it opens directories only, for listing, and never opens a file for data. If the helper is missing or fails to start, DriveScope uses the original JavaScript scanner and says so ("Compatibility scanner") under the scan scope.
+
 Cleanup remains an explicit, separately confirmed action. Before recycling, DriveScope checks that each selected file still has its recorded identity, size, modification time and allowed location. Changed, linked, protected or out-of-scope files are refused. CSV export uses exclusive creation: choose a new name if the destination already exists. Existing files are never overwritten by report export.
 
 The installer requires an empty destination or the recognized registered installation. Application files changed after installation block an overwrite. A generated file manifest identifies package-owned files. Uninstall removes matching application files, preserves unrelated or modified files, skips linked directories, and retains application data and saved exclusions. A folder containing preserved files may remain after uninstall; a subsequent fresh install needs another empty folder. No recursive deletion of the installation directory is used.
 
 ### Release verification
 
-- `npm test`: 29 tests cover threshold boundaries, driver classification/separation, sorting, scan invariants, hashes, Windows attributes, directory structure, repeated and custom scans, application measurement, exclusions, cancellation, worker termination, inaccessible/changed/disappeared files, junction replacement, cleanup checks and report collisions. Hashing is done by the test harness, never during normal scans.
+- `npm test`: 73 tests cover hardlink counting, exact file identity, Known Folder quick scans, volume-keyed settings, pause/resume, used-versus-scanned reconciliation, the native helper's read-only source contract and JavaScript-versus-native result parity (the parity tests run only when the helper is built), threshold boundaries, driver classification/separation, sorting, scan invariants, hashes, Windows attributes, directory structure, repeated and custom scans, application measurement, exclusions, cancellation, worker termination, inaccessible/changed/disappeared files, junction replacement, cleanup checks and report collisions. Hashing is done by the test harness, never during normal scans.
 - `npm run verify-ui`: real worker scans and file-preservation checks with simulated native-dialog decisions and recycle calls. Tests cover denied/cancelled cleanup, changed-file rejection, exclusive report creation, views, filters, navigation, accessibility and layouts. No user files are recycled.
 - `powershell.exe -NoProfile -File build/verify-installer.ps1 -Workspace <workspace>`: actual install/reinstall/registered older-version upgrade/uninstall checks in a unique disposable directory. Checks both shortcut choices, unrelated file preservation, linked-folder rejection, application-data retention and registry cleanup. It refuses to run over an existing registered installation. Test sentinel directories remain under the workspace for inspection.
 
@@ -78,28 +80,32 @@ Version 1.1.1 adds a custom logo to the portable executable, application executa
 
 ## Scan behavior
 
-- **Quick:** files directly at the drive root, and Downloads, Documents, Desktop, Videos, Pictures, and Music folders at that root. On the current user's drive, also scans these folders in local user profiles. Redirected personal folders with different names or locations may require a full scan.
+- **Quick:** files directly at the drive root, and Downloads, Documents, Desktop, Videos, Pictures, and Music folders at that root. On the current user's drive, also scans these folders in local user profiles, and the Known Folder locations Windows reports for the signed-in user (so redirected or localized Downloads, Documents and similar folders are included when they are on the scanned drive). Personal folders that Windows does not report may still require a full scan.
 - **Full:** all accessible folders on the chosen drive. Permission-denied entries are counted and skipped. The app does not request administrator access.
 - Exactly one scan can run at a time. The drive and mode are locked during scanning. **Stop scan** preserves partial results and labels them as such.
 - Files **strictly larger than 200 MB** are considered large. The **largest 2,000** are retained for a bounded memory footprint. The summary counts all matching files even when the list is capped.
-- Sizes use 1,024-byte units and show logical file lengths, not physical allocated size. Sparse files, compressed files, hard links and cloud placeholders can make these totals differ from drive usage. File contents are never read.
+- Sizes use 1,024-byte units and show logical file lengths. A file with several hard-link names is counted once, at the first name the scan meets, so which name and folder carry its bytes can differ between engines and runs (up to one million tracked linked files in the JavaScript scanner; past that, extra names are counted normally and the result says so). After a whole-drive Full scan, **Where the space went** compares Windows' used space with the bytes found. File contents are never read.
+- The native engine also reads Windows file attributes. It reports the space the scanned files occupy on disk (allocation size), and it recognises cloud-only placeholders such as OneDrive online-only files: those are listed with a **Cloud only** tag, counted separately, left out of the scanned totals and the on-disk figure, and cannot be selected for the Recycle Bin, because removing them would delete the cloud copy. The JavaScript compatibility scanner cannot read attributes, so it does not identify cloud-only files, and the app says so. Sparse and compressed files can still make logical totals differ from drive usage.
 - Junctions and symbolic links are skipped. Network drives are not listed.
-- A background worker, bounded metadata requests, a bounded heap, throttled progress events and paginated rendering keep the interface responsive. Actual scan speed depends on storage type, number of files and permissions; full scans are directory scans, not NTFS MFT scans.
+- A background worker, bounded metadata requests, a bounded heap, throttled progress events and paginated rendering keep the interface responsive. Actual scan speed depends on storage type, number of files and permissions; full scans are directory scans, not NTFS MFT scans. On a generated warm-cache tree of 300,000 files in 30,000 folders on an SSD, the native engine took 1.2 s against 10.5 s for the JavaScript scanner (about 8.5 times faster); `node build/bench-scan.js` repeats the comparison, and cold scans of a real drive are slower for both.
 - Windows, Program Files, ProgramData, AppData, Recycle Bin, System Volume Information and files directly at the drive root can be inspected but cannot be recycled through this app. Changed files must be rescanned before cleanup.
 - No file uploads, telemetry, automatic cleanup or saved scan history.
 
 ## Develop
 
-Requires Node.js and npm.
+Requires Node.js and npm. Building the native helper also requires Rust with the MSVC build tools (Visual Studio Build Tools, "Desktop development with C++").
 
 ```powershell
 npm ci
+cargo build --release --locked --manifest-path native/drivescope-scan/Cargo.toml
 npm start
 npm test
 npm run verify-ui
 npm run build
 ```
 
-`npm test` checks traversal, thresholds, totals, largest-file retention, quick/full/custom scope, exclusions, date filters, CSV escaping, junction handling and cancellation. `npm run verify-ui` discovers real drives and uses disposable local fixtures to check filters, selections, mode changes, busy-state locking, IPC restrictions, focus and narrow layout. Native folder picker and save-dialog choices are simulated; worker traversal, preference persistence and CSV file writes are real. It does not recycle user files or launch Explorer. Native dialogs follow [Electron’s dialog API](https://www.electronjs.org/docs/latest/api/dialog).
+Without a built helper the app and `npm test` still work: the app uses the JavaScript scanner and the parity tests are skipped. `npm run build` builds the helper first, checks that it answers its version handshake and packages it as `resources/native/drivescope-scan.exe`, so the installer's file manifest covers it. If the MSVC linker is not installed, set `DRIVESCOPE_CARGO_TOOLCHAIN` (for example `stable-x86_64-pc-windows-gnu`) for a local-only build; release builds should use MSVC.
+
+`npm test` checks hard-link counting, exact file identity, Known Folder quick scans, volume-keyed settings, pause and resume (including through the real worker thread), the reconciliation math, traversal, thresholds, totals, largest-file retention, quick/full/custom scope, exclusions, date filters, CSV escaping, junction handling and cancellation. `npm run verify-ui` discovers real drives and uses disposable local fixtures to check filters, selections, mode changes, busy-state locking, IPC restrictions, focus and narrow layout. Native folder picker and save-dialog choices are simulated; worker traversal, preference persistence and CSV file writes are real. It does not recycle user files or launch Explorer. Native dialogs follow [Electron’s dialog API](https://www.electronjs.org/docs/latest/api/dialog).
 
 Electron's isolated renderer calls a small preload API; filesystem and Explorer operations live in the main process. See [Electron shell API](https://www.electronjs.org/docs/latest/api/shell) and [Electron security guidance](https://www.electronjs.org/docs/latest/tutorial/security/).

@@ -24,13 +24,22 @@
       "src/**/*",
       "package.json"
     ],
+    "extraResources": [
+      {
+        "from": "native/drivescope-scan/target/release/drivescope-scan.exe",
+        "to": "native/drivescope-scan.exe"
+      }
+    ],
     "asarUnpack": [
       "src/scan-worker.js",
       "src/scanner.js",
       "src/features.js",
       "src/filters.js",
       "src/scan-fs.js",
-      "src/path-safety.js"
+      "src/path-safety.js",
+      "src/file-identity.js",
+      "src/native-engine.js",
+      "src/app-measure.js"
     ],
     "win": {
       "target": [

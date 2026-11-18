@@ -15,7 +15,7 @@ Version 1.3 implements the first four additions below: folder drill-down with on
 
 **Saved scans and comparisons.** Show which folders grew since the previous scan and by how much. This is more useful than repeating a full scan without a baseline. Identify drives by a stable volume identity, not just their letter; compare scans with matching scope. Keep history local, make saving optional, and allow clearing it. Comparisons of retained largest entries must not imply a complete file history.
 
-**Storage composition.** A compact breakdown of videos, archives, images, audio and other scanned content would add context. Existing category totals can support it. Keep scanned logical file sizes separate from Windows' allocated/used capacity; cloud placeholders, sparse files, hard links and permissions can make them differ. A folder treemap could follow once a complete scoped folder index exists.
+**Storage composition.** The unreleased build adds a file-type breakdown by extension and a "Where the space went" panel that sets Windows' used space against the scanned bytes. The rest of this item, such as a treemap, remains a proposal. A compact breakdown of videos, archives, images, audio and other scanned content would add context. Existing category totals can support it. Keep scanned logical file sizes separate from Windows' allocated/used capacity; cloud placeholders, sparse files, hard links and permissions can make them differ. A folder treemap could follow once a complete scoped folder index exists.
 
 ## Later: deeper cleanup assistance
 

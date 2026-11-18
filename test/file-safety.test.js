@@ -12,6 +12,7 @@ const run=promisify(execFile);
 const {scan}=require('../src/scanner');
 const metadata=require('../src/scan-fs');
 const {identity,validateRecycle,createReport,protectedPath}=require('../src/file-actions');
+const {exact}=require('../src/file-identity');
 async function fixture(t,parent=os.tmpdir()) {
   const root=await fs.mkdtemp(path.join(parent,'ds-read-only-'));
   t.after(async()=>{await fs.chmod(path.join(root,'Downloads','read-only.txt'),0o666).catch(()=>{});await fs.rm(root,{recursive:true,force:true});});
@@ -74,7 +75,7 @@ test('report collisions and links preserve existing destination contents',async 
   const link=path.join(root,'report-link.csv');await fs.link(p,link);await assert.rejects(createReport(link,'second'),/already exists/);assert.equal(await fs.readFile(p,'utf8'),'first');
 });
 test('recycling rejects changed file identity, modified metadata, protected locations and linked parents',async t=>{
-  const root=await fixture(t,path.resolve(__dirname,'../..')),p=path.join(root,'Documents','info.txt'),s=await fs.lstat(p);
+  const root=await fixture(t,path.resolve(__dirname,'../..')),p=path.join(root,'Documents','info.txt'),s=exact(await fs.lstat(p,{bigint:true}));
   const item={path:p,scope:root,size:s.size,modified:s.mtimeMs,identity:identity(s)};
   await validateRecycle(item);
   assert.ok(protectedPath('C:\\Windows\\system32\\example.dll'));assert.ok(protectedPath('C:\\Users\\person\\AppData\\file'));

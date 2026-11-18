@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('driveScope', {
   browseProgress: fn => {const handler = (_,data) => fn(data); ipcRenderer.on('browse-progress',handler); return () => ipcRenderer.removeListener('browse-progress',handler);},
   start: config => ipcRenderer.invoke('start', config),
   cancel: () => ipcRenderer.invoke('cancel'),
+  pause: paused => ipcRenderer.invoke('pause', Boolean(paused)),
   reveal: p => ipcRenderer.invoke('reveal', p),
   trash: paths => ipcRenderer.invoke('trash', paths),
   progress: fn => {const handler = (_, data) => fn(data); ipcRenderer.on('progress', handler); return () => ipcRenderer.removeListener('progress', handler);}

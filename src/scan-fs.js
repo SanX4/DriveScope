@@ -3,6 +3,6 @@
 const fs = require('node:fs/promises');
 module.exports = Object.freeze({
   readdir: (p, options) => fs.readdir(p, options),
-  lstat: p => fs.lstat(p),
+  lstat: (p, options) => fs.lstat(p, options),
   realpath: p => fs.realpath(p)
 });
