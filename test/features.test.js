@@ -59,3 +59,10 @@ test('CSV quotes multiline paths and formula-like names and records scan limits 
   assert.ok(csv.startsWith('\uFEFF'));assert.ok(csv.includes('"\'=SUM(1,2)"'));assert.ok(csv.includes('"folder/""quoted""\nfile"'));
   assert.ok(csv.includes('2024-01-01T00:00:00.000Z'));assert.ok(csv.includes('Stopped / partial'));assert.ok(csv.includes('Largest 2000 retained'));assert.ok(csv.includes('C:\\Downloads\\keep'));
 });
+test('CSV reports the number of names for hardlinked files and leaves single-link files blank',()=>{
+  const csv=reportCSV([{name:'a.bin',path:'C:\\a.bin',size:5,itemType:'file',links:3},{name:'b.bin',path:'C:\\b.bin',size:5,itemType:'file'}],{scope:'C:\\',mode:'full',coverage:'x',limit:2000});
+  const [header,first,second]=csv.replace('\uFEFF','').trim().split('\r\n');
+  const index=header.split(',').indexOf('"Hardlink names"');
+  assert.ok(index>=0);
+  assert.equal(first.split(',')[index],'"3"');assert.equal(second.split(',')[index],'""');
+});

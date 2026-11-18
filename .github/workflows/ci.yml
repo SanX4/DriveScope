@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Unit tests (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.x
+          cache: npm
+      - name: Install
+        run: npm ci
+      # The windows-latest image ships Rust with the MSVC toolchain. Building the helper first means
+      # the JavaScript-versus-native parity tests run instead of being skipped.
+      - name: Native helper
+        working-directory: native/drivescope-scan
+        run: |
+          cargo build --release --locked
+          cargo test --release --locked
+      - name: Unit tests
+        run: npm test
+      # `npm run verify-ui` needs an interactive desktop and real drives, and
+      # build/verify-installer.ps1 writes per-user registry entries; run those locally.
