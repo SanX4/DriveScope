@@ -3,7 +3,8 @@ $ErrorActionPreference='Stop'
 if(!$Workspace) {$Workspace=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))}
 $testBase=Join-Path $Workspace ('work\installer-tests-'+[guid]::NewGuid().ToString())
 $testRoot=Join-Path $testBase 'DriveScope'
-$setup=Join-Path $PSScriptRoot '..\release\DriveScope-1.3.1-Setup.exe'
+$version=(Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '..\package.json')|ConvertFrom-Json).version
+$setup=Join-Path $PSScriptRoot "..\release\DriveScope-$version-Setup.exe"
 $registry='HKCU:\Software\7292fbac-2643-50a2-9a33-841e1ed48ed3'
 $uninstallRegistry='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\7292fbac-2643-50a2-9a33-841e1ed48ed3'
 $sentinel=Join-Path $testRoot 'unrelated-sentinel.txt'
@@ -32,7 +33,7 @@ $desktopLink=Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Drive
 $startLink=Join-Path ([Environment]::GetFolderPath('Programs')) 'DriveScope.lnk'
 Check (!(Test-Path -LiteralPath $desktopLink)) 'Desktop shortcut can be omitted'
 Check (Test-Path -LiteralPath $startLink) 'Start menu shortcut is created'
-Check ((Get-ItemProperty -LiteralPath $uninstallRegistry).DisplayVersion -eq '1.3.1') 'Windows uninstall registration has the correct version'
+Check ((Get-ItemProperty -LiteralPath $uninstallRegistry).DisplayVersion -eq $version) 'Windows uninstall registration has the correct version'
 $installedExe=Join-Path $testRoot 'DriveScope.exe'
 $installedChecks=Start-Process -FilePath $installedExe -ArgumentList '--verify-ui' -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput (Join-Path $testBase 'installed-ui.log') -RedirectStandardError (Join-Path $testBase 'installed-ui-errors.log')
 Check ($installedChecks.ExitCode -eq 0) 'Installed application passes integrated scan and file-safety checks'

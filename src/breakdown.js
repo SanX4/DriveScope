@@ -15,7 +15,7 @@ function reconcile(drive, stats) {
   if (stats.excluded) reasons.push(`${stats.excluded.toLocaleString()} excluded items`);
   if (stats.hardlinks) reasons.push(`${stats.hardlinks.toLocaleString()} extra hardlink names counted once`);
   if (stats.hardlinksUnchecked) reasons.push('hardlinks past the tracking limit were counted by name');
-  // The native engine also reports allocated (on-disk) bytes and cloud-only files; the JS engine cannot.
+  // Both engines report cloud-only files; only the native engine reports allocated (on-disk) bytes.
   const allocated = Number.isFinite(stats.allocatedBytes) ? stats.allocatedBytes : null;
   return {eligible, used, scanned, gap, share: used > 0 ? Math.min(1, scanned / used) : 0, reasons, allocated, cloudFiles: stats.cloudFiles || 0, cloudBytes: stats.cloudBytes || 0};
 }

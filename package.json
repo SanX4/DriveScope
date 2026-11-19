@@ -1,8 +1,9 @@
 {
   "name": "drivescope",
-  "version": "1.3.1",
+  "version": "1.4.0",
   "description": "A focused, local Windows drive scanner",
   "author": "DriveScope",
+  "license": "Apache-2.0",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",

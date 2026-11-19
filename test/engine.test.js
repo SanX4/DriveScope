@@ -120,6 +120,25 @@ test('hardlinked files are counted once, under the same name, by both engines', 
   assert.equal(native.folderResults.find(f => f.path === path.join(root, 'b')), undefined, 'a folder holding only extra names has no bytes of its own');
 });
 
+// A network path goes through the SMB redirector, not the local file system driver. The administrative share of this
+// computer (\\localhost\C$) is such a path on any Windows PC that has not switched the share off; the test skips if
+// it cannot be reached. Network shares used to lose hardlink detection because the helper judged the file system by
+// drive letter, and a UNC path has none.
+test('a network path is scanned like the local one, hardlinks included', {skip}, async t => {
+  const root = await tree(t, [['a/movie.mp4', 1000], ['a/other.txt', 10], ['Docs/note.txt', 5]]);
+  await fs.link(path.join(root, 'a/movie.mp4'), path.join(root, 'a/copy.mp4'));
+  await fs.mkdir(path.join(root, 'b'));
+  await fs.link(path.join(root, 'a/movie.mp4'), path.join(root, 'b/again.mp4'));
+  const share = `\\\\localhost\\${root[0].toUpperCase()}$${root.slice(2)}`;
+  try {await fs.readdir(share);} catch {t.skip('the administrative share of this computer is not reachable'); return;}
+  const [local, remote] = [await both(root, {mode: 'full'}), await both(share, {mode: 'full'})];
+  assertSame(...remote, 'network path');
+  for (const [js, native] of [local, remote]) {
+    assert.equal(native.files, 5, 'files'); assert.equal(native.bytes, 1015, 'hardlinked bytes are counted once');
+    assert.equal(native.hardlinks, 2); assert.equal(js.hardlinks, 2);
+  }
+});
+
 // Where each name of a hardlinked file may be met first depends on scheduling, so run the same tree through both
 // engines repeatedly and compare against the rule itself: the bytes go to the name in the folder whose path sorts
 // first, and category, extension and the largest-files row follow that name.
@@ -246,7 +265,7 @@ test('files marked offline are cloud-only: counted separately, left out of total
   assert.equal(rows['also-cloud.bin'].cloud, true);
   assert.ok(!rows['local.bin'].cloud && !rows['local2.bin'].cloud);
   assert.equal(native.folderResults.find(f => f.name === 'Docs').size, 50, 'folder totals exclude cloud-only bytes');
-  assert.equal(js.cloudFiles, undefined, 'the JavaScript scanner cannot see attributes and reports nothing');
+  assert.equal(js.cloudFiles, 0, 'the JavaScript scanner cannot see attributes; outside a cloud-sync folder it flags nothing');
 });
 
 test('cloud-only rows can never be recycled', async () => {

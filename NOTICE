@@ -1,0 +1,16 @@
+DriveScope
+Copyright 2026 The DriveScope authors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+DriveScope is a local, read-only storage inspector for Windows. This product
+includes third-party components that keep their own licences:
+
+  - Electron and Chromium (MIT and several permissive licences). The packaged
+    application ships Electron's LICENSE.electron.txt and LICENSES.chromium.html.
+  - The Rust crates used by the native scan helper (serde_json, serde_core,
+    itoa, memchr, zmij), each available under MIT or Apache-2.0.
+
+DriveScope's design for fast folder scanning draws on public Microsoft
+documentation for the Windows directory-query interfaces. No source code from
+other file-manager or disk-analysis projects is included.

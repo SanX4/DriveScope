@@ -835,7 +835,10 @@ pub fn run(req: Request, controls: Arc<Controls>) -> i32 {
     let root_dir = Dir::open(&root).ok();
     let actual_root = root_dir.as_ref().and_then(|d| d.final_path().ok());
     let letter = actual_root.as_ref().filter(|p| p.len() >= 3 && p.as_bytes()[1] == b':').map(|p| format!("{}\\", &p[..2]));
-    let dedupe = letter.and_then(|l| crate::winfs::filesystem_name(&l)).is_some_and(|f| f.eq_ignore_ascii_case("NTFS") || f.eq_ignore_ascii_case("ReFS"));
+    // Ask the opened folder itself, so a network path (\\server\share) or a folder mounted without a drive letter is
+    // judged by its own file system; the drive-letter lookup is only the fallback.
+    let fs_name = root_dir.as_ref().and_then(|d| d.filesystem_name()).or_else(|| letter.and_then(|l| crate::winfs::filesystem_name(&l)));
+    let dedupe = fs_name.is_some_and(|f| f.eq_ignore_ascii_case("NTFS") || f.eq_ignore_ascii_case("ReFS"));
     drop(root_dir);
     let threads = req.threads;
     let sh = Shared {

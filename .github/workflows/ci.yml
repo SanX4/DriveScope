@@ -47,6 +47,14 @@ jobs:
         env:
           DRIVESCOPE_TEST_ISO: 1
         run: npm test
+      # exFAT and FAT32 volumes come from a virtual disk (diskpart), which needs the runner's elevated shell. This
+      # step has not yet run anywhere (a developer's non-elevated shell skips it): while it is unproven it may not
+      # fail the build. After its first green run, delete the continue-on-error line.
+      - name: exFAT and FAT32 volume tests
+        continue-on-error: true
+        env:
+          DRIVESCOPE_TEST_VHD: 1
+        run: node --test test/volumes.test.js
 
   installer:
     name: Installer build and lifecycle (Windows)
