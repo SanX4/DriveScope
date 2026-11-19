@@ -5,7 +5,9 @@ const crypto=require('node:crypto');
 const {spawnSync}=require('node:child_process');
 const root=path.resolve(__dirname,'..');
 const cli=require.resolve('electron-builder/cli.js');
-function build(args) {const r=spawnSync(process.execPath,[cli,...args],{cwd:root,stdio:'inherit',windowsHide:true});if(r.status!==0) throw new Error('Build failed: '+r.status);}
+// This script only builds. electron-builder otherwise publishes to GitHub on its own when it detects CI (a push, not a
+// pull request) and then fails for lack of a token, so say so explicitly.
+function build(args) {const r=spawnSync(process.execPath,[cli,...args,'--publish','never'],{cwd:root,stdio:'inherit',windowsHide:true});if(r.status!==0) throw new Error('Build failed: '+r.status);}
 // The native scan helper must exist before packaging, because package.json ships it as an extra resource.
 // Release builds should use the MSVC toolchain (the default on Windows CI). On a machine without the MSVC
 // linker, set DRIVESCOPE_CARGO_TOOLCHAIN (for example stable-x86_64-pc-windows-gnu) for a local-only build.
