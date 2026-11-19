@@ -49,6 +49,17 @@ test('junctions are skipped rather than followed outside the selected drive', as
   const result = await scan({root, mode:'quick', minSize:1,folderMinSize:100});
   assert.equal(result.links, 1); assert.equal(result.files,4); assert.ok(!result.results.some(f => f.path.includes('junction')));
 });
+test('entries the listing calls links are not entered, even cloud-sync folders that lstat shows as ordinary', async t => {
+  // Windows lists cloud-sync folders such as OneDrive as links because of their reparse tag. This scanner cannot
+  // tell their online-only files from local ones, so it deliberately skips them rather than count cloud sizes.
+  const metadata = require('../src/scan-fs');
+  const root = await fixture(t);
+  const claimsLink = new Set(['hidden']);
+  const listing = {...metadata, readdir: async (dir, options) => (await metadata.readdir(dir, options)).map(entry => claimsLink.has(entry.name) ? {name: entry.name, isSymbolicLink: () => true, isDirectory: () => false, isFile: () => false} : entry)};
+  const result = await scan({root, mode: 'full', minSize: 1, folderMinSize: 1, metadataFS: listing});
+  assert.equal(result.links, 1); assert.equal(result.files, 4); assert.equal(result.bytes, 601);
+  assert.ok(!result.results.some(f => f.name === 'large.bin'), 'nothing behind the listed link is counted');
+});
 test('cancellation stops traversal and produces explicitly partial results', async t => {
   const root = await fixture(t); let stop = false, last;
   await scan({root, mode:'full', minSize:1,folderMinSize:1, concurrency:1, cancelled:() => stop, onProgress:p => {last = p; if (!p.done) stop = true;}});

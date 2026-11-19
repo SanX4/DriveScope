@@ -1,0 +1,56 @@
+'use strict';
+// Non-NTFS volumes. The native helper asks for NTFS/ReFS-only directory records and link information, which
+// UDF, CDFS and often exFAT/FAT refuse; it must fall back instead of reporting every folder as unreadable.
+//
+// A standard user can mount a disc image, which gives a real non-NTFS volume without admin rights. Mounting
+// adds a drive letter and may open an AutoPlay window on a desktop, so locally this is opt-in:
+//   $env:DRIVESCOPE_TEST_ISO = '1'; npm test
+// CI sets it. Skipped when the helper is not built.
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const fsSync = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const {spawnSync} = require('node:child_process');
+const {scan} = require('../src/scanner');
+const {scanNative} = require('../src/native-engine');
+const nativePath = path.resolve(__dirname, '../native/drivescope-scan/target/release/drivescope-scan.exe');
+const skip = process.platform !== 'win32' ? 'Windows only'
+  : !fsSync.existsSync(nativePath) ? 'native helper not built'
+  : process.env.DRIVESCOPE_TEST_ISO !== '1' ? 'set DRIVESCOPE_TEST_ISO=1 to run (mounts a virtual drive)'
+  : false;
+const powershell = args => spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', ...args], {encoding: 'utf8', windowsHide: true});
+const quote = text => "'" + text.replace(/'/g, "''") + "'";
+
+const FILES = [['a.txt', 1234], ['sub/b.bin', 5000], ['sub/deep/c.bin', 70000]];
+
+for (const [name, systems] of [['UDF', 4], ['CDFS (ISO 9660 + Joliet)', 3]]) {
+  test(`both engines agree on a ${name} volume`, {skip}, async t => {
+    const work = await fs.mkdtemp(path.join(os.tmpdir(), 'ds-volume-'));
+    const iso = path.join(work, 'volume.iso');
+    t.after(async () => {
+      powershell(['-Command', `Dismount-DiskImage -ImagePath ${quote(iso)} -ErrorAction SilentlyContinue | Out-Null`]);
+      await fs.rm(work, {recursive: true, force: true});
+    });
+    for (const [file, bytes] of FILES) {
+      const target = path.join(work, 'source', file);
+      await fs.mkdir(path.dirname(target), {recursive: true});
+      await fs.writeFile(target, Buffer.alloc(bytes, 7));
+    }
+    const made = powershell(['-File', path.join(__dirname, 'helpers', 'make-iso.ps1'), '-Source', path.join(work, 'source'), '-Iso', iso, '-FileSystems', String(systems), '-Label', 'DSTEST']);
+    assert.equal(made.status, 0, 'building the disc image failed: ' + made.stderr);
+    const mounted = powershell(['-Command', `Mount-DiskImage -ImagePath ${quote(iso)} | Out-Null; (Get-DiskImage -ImagePath ${quote(iso)} | Get-Volume).DriveLetter`]);
+    const letter = (mounted.stdout || '').trim();
+    assert.match(letter, /^[A-Z]$/, 'mounting the disc image failed: ' + mounted.stderr);
+    const root = letter + ':\\';
+
+    const js = await scan({root, mode: 'full', minSize: 1, folderMinSize: 1});
+    const native = await scanNative({root, mode: 'full', minSize: 1, folderMinSize: 1, nativePath});
+    assert.equal(js.files, 3);
+    assert.equal(js.bytes, 1234 + 5000 + 70000);
+    assert.equal(native.skipped, 0, 'no folder may be reported unreadable');
+    for (const key of ['files', 'folders', 'bytes', 'skipped', 'links']) assert.equal(native[key], js[key], key);
+    assert.deepEqual(native.results.map(r => r.name).sort(), js.results.map(r => r.name).sort());
+  });
+}
