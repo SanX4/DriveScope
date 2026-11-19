@@ -4,7 +4,8 @@ $testRoot=Get-Content -Raw -LiteralPath (Join-Path $Workspace 'work\same-version
 $testRoot=[IO.Path]::GetFullPath($testRoot)
 $boundary=[IO.Path]::GetFullPath((Join-Path $Workspace 'work')).TrimEnd('\')+'\'
 if(!$testRoot.StartsWith($boundary,[StringComparison]::OrdinalIgnoreCase) -or [IO.Path]::GetFileName($testRoot) -ne 'DriveScope') {throw 'Invalid disposable test directory.'}
-$setup=Join-Path $PSScriptRoot '..\release\DriveScope-1.3.1-Setup.exe'
+$version=(Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '..\package.json')|ConvertFrom-Json).version
+$setup=Join-Path $PSScriptRoot "..\release\DriveScope-$version-Setup.exe"
 $exe=Join-Path $testRoot 'DriveScope.exe'
 function Check($Condition,[string]$Message) {if(!$Condition) {throw $Message};Write-Output ('PASS: '+$Message)}
 $registered=(Get-ItemProperty 'HKCU:\Software\7292fbac-2643-50a2-9a33-841e1ed48ed3').InstallLocation
@@ -21,7 +22,7 @@ Check ((Install) -eq 0) 'Corrected installer updates the previous build with the
 $expected=Join-Path $PSScriptRoot '..\release\fix-staging\win-unpacked\resources\app.asar'
 $actual=Join-Path $testRoot 'resources\app.asar'
 Check ((Get-FileHash -LiteralPath $actual).Hash -eq (Get-FileHash -LiteralPath $expected).Hash) 'Installed application bytes match the corrected build'
-Check ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\7292fbac-2643-50a2-9a33-841e1ed48ed3').DisplayVersion -eq '1.3.1') 'Displayed version remains 1.3.1'
+Check ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\7292fbac-2643-50a2-9a33-841e1ed48ed3').DisplayVersion -eq $version) "Displayed version remains $version"
 $sentinel=Join-Path $testRoot 'unrelated-update-sentinel.txt'
 Check ((Get-Content -Raw -LiteralPath $sentinel) -eq 'Preserve this file across the same-version update.') 'Same-version update preserves unrelated files'
 $checks=Start-Process -FilePath $exe -ArgumentList '--verify-ui' -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput (Join-Path $Workspace 'work\same-version-ui.log') -RedirectStandardError (Join-Path $Workspace 'work\same-version-ui-errors.log')

@@ -1,8 +1,12 @@
 # Changelog
 
-User-facing notes. The application version stays at 1.3.1 until the owner decides on a release number.
+User-facing notes. Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [1.4.0] - 2026-11-19
+
+Minor release: new capabilities, no breaking changes, installs over 1.3.1.
 
 ### Faster scanning
 
@@ -12,19 +16,54 @@ User-facing notes. The application version stays at 1.3.1 until the owner decide
   and a source-level test fails the build if it ever gains a write, delete, rename or file-open call.
 - **Automatic fallback.** If the helper is missing or cannot start, the original JavaScript scanner
   runs and the scan scope note says "Compatibility scanner".
-- **Cloud-only files.** With the native engine, OneDrive-style online-only files are shown with a
-  **Cloud only** tag, counted separately, left out of scanned totals, and cannot be selected for the
-  Recycle Bin (removing one would delete the cloud copy). The compatibility scanner cannot tell, and
-  says so.
+- **Other file systems.** The helper falls back to simpler directory listings on volumes that refuse
+  the extended one. Tested on mounted UDF and CDFS discs and on a network path (this computer's own
+  administrative share). exFAT and FAT32 are tested on virtual disks of each, built in CI (attaching a
+  virtual disk needs administrator rights, so the test is skipped in an ordinary shell). Hardlink
+  detection needs file IDs, so it runs on NTFS and ReFS only.
+- **Cloud-only files.** OneDrive-style online-only files are shown with a **Cloud only** tag, counted
+  separately, left out of scanned totals, and cannot be selected for the Recycle Bin (removing one would
+  delete the cloud copy). The fast scanner reads the file attributes; the compatibility scanner, which
+  cannot, takes a file with a size but no space allocated on disk, inside a cloud-sync folder, to be
+  online-only (a tiny local file kept inside its directory record is then wrongly called cloud-only,
+  which only keeps it out of the totals and the Recycle Bin).
 - **Size on disk.** The native engine reports the space scanned files occupy on disk, shown in
   **Where the space went**.
 
 ### Truer scan results
 
-- **Hardlinks are counted once.** A file with several names (common in Windows system folders) is
-  counted at its first name in scanned totals, folder sizes, categories and file types. Files with
-  more than one name show a "N links" tag, and the CSV has a **Hardlink names** column. Recycling one
-  name of a hardlinked file does not free its space.
+- **Hardlinks are counted once, under a predictable name.** A file with several names (common in
+  Windows system folders) is counted once in scanned totals, folder sizes, categories and file types,
+  at the name in the folder whose path sorts first, so the result no longer depends on scan order and
+  both scanners agree. Files with more than one name show a "N links" tag, and the CSV has a
+  **Hardlink names** column. Recycling one name of a hardlinked file does not free its space. On a real
+  Windows 11 PC the two scanners gave identical totals, largest files, folder sizes, categories and
+  file types for `WinSxS`, `System32`, `assembly` and the packaged-app folders. The native helper now
+  keeps every folder it has seen until the scan ends, so its peak memory on a drive of a million files
+  rose from about 55 MB to about 170 MB (scan time did not change).
+- **Both scanners now treat app-execution aliases as links.** The `WindowsApps` shortcuts (for example
+  `python.exe`) carry a reparse tag that Node reports as a symbolic link; the fast scanner used to
+  count them as tiny files, so file and link counts differed between the engines.
+- **Cloud-sync folders are read by both scanners.** Windows lists OneDrive and Phone Link folders as
+  links although they are ordinary folders. The compatibility scanner used to skip them (about 9,000
+  files on a real Windows 11 profile); both scanners now ask for each entry's real type, skip genuine
+  links and read the rest. On that profile (547,000 files, 8,958 of them online-only) the two scanners
+  give identical file, folder, skipped and link counts.
+- **One known difference, now explained.** Packaged apps (Microsoft Store and MSIX) get virtual
+  `Packages\…\LocalCache` folders where Windows shows the same file under a second path. Both paths
+  report the same file ID and a link count of 1. The fast scanner compares file IDs and counts the file
+  once; the compatibility scanner only compares names of files that report more than one link, to keep
+  its memory flat, so it counts both: 376 files and 80 MB of 61.7 GB (0.13 %) on that profile.
+  System files that Windows refuses to stat, such as `pagefile.sys`, are counted by the fast scanner
+  (it reads their size from the folder listing) and reported as skipped by the compatibility scanner.
+- **Equal-sized files keep a stable order.** In the largest-files list, files of the same size are now
+  ordered by path in both scanners (the JavaScript scanner used to keep whichever it met first, and
+  sorted by locale), so which of many same-sized files make the list no longer depends on scan order.
+- **Network paths and mounted folders get hardlink counting.** The fast scanner judged the file system
+  by drive letter, so a `\\server\share` path or a folder mounted without a letter lost hardlink
+  detection (36 MB of one Windows folder counted twice when scanned through a share). It now asks the
+  opened folder, and falls back from the extended listing to a file-ID-only listing before the basic
+  one. Tested through this computer's own administrative share; no remote server was available.
 - **Exact file identity.** File identities are read as exact 64-bit values and kept as text, so the
   changed-file check before recycling cannot be fooled by rounding on large Windows file indexes.
 - **Quick scan follows Windows Known Folders.** Downloads, Documents, Desktop, Videos, Pictures and
@@ -51,3 +90,6 @@ User-facing notes. The application version stays at 1.3.1 until the owner decide
   same folders through both engines and compare the results. Also `SECURITY.md` and this changelog.
 - `npm run build` builds the helper first and ships it inside the installer, where the installer's
   ownership manifest covers it.
+- **Licensed under Apache-2.0** (`LICENSE`, `NOTICE`; `license` fields in `package.json` and the helper's
+  `Cargo.toml`).
+- The installer test scripts read the version from `package.json` instead of hard-coding it.

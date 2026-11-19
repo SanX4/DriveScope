@@ -12,7 +12,10 @@ const {exact, identity} = require('./file-identity');
 const {mergeApplications} = require('./app-measure');
 const LIMIT = 2000;
 const PROTOCOL = 1;
-const sortRows = rows => rows.sort((a, b) => b.size - a.size || a.path.localeCompare(b.path));
+// Largest first; equal sizes by path in plain code-unit order (the helper's order, and the JavaScript scanner's), not
+// by locale, so the order is the same on every machine.
+const byRank = (a, b) => b.size - a.size || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+const sortRows = rows => rows.sort(byRank);
 
 // True when the helper exists and answers the version handshake with a protocol we understand.
 async function nativeAvailable(nativePath) {
@@ -71,7 +74,7 @@ async function scanNative({root, mode, home = null, exclusions = [], browse = fa
       engine: 'native', engineNote, elapsed: msg.elapsed, scope: root, mode, exclusions, done: msg.done, cancelled: msg.cancelled || cancelled(), paused: msg.paused, limit: LIMIT, minSize, folderMinSize};
     if (msg.light) return {...base, light: true};
     measured = new Map(msg.measured.map(m => [m.path, m]));
-    const results = sortRows(msg.results), folderResults = [...msg.folderResults].sort((a, b) => b.size - a.size || a.path.localeCompare(b.path));
+    const results = sortRows(msg.results), folderResults = [...msg.folderResults].sort(byRank);
     const apps = mergeApplications(applications, measured);
     return {...base, categories: msg.categories, results, folderResults, folderCount: msg.folderCount, applications: apps.filter(a => !a.isDriver), drivers: apps.filter(a => a.isDriver),
       ...(msg.done ? {extensions: msg.extensions, extensionCount: msg.extensionCount} : {}),
