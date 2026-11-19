@@ -46,19 +46,24 @@ for (const [name, format] of [['exFAT', 'exfat'], ['FAT32', 'fat32']]) {
     const letter = (made.stdout || '').trim().split(/\s+/).pop();
     assert.match(letter, /^[A-Z]$/, 'creating the virtual disk failed: ' + made.stdout + made.stderr);
     const root = letter + ':\\';
+    const options = {root, mode: 'full', minSize: 1, folderMinSize: 1};
+    // Windows puts a few files of its own on a new volume (under System Volume Information), so measure what the
+    // test adds rather than expecting the volume to hold only that.
+    const before = await scan(options);
     for (const [file, bytes] of NAMES) {
       const target = path.join(root, file), folder = path.dirname(target);
       // A drive root already exists, and Windows refuses mkdir on it even with `recursive`.
       if (folder !== path.parse(folder).root) await fs.mkdir(folder, {recursive: true});
       await fs.writeFile(target, Buffer.alloc(bytes, 7));
     }
-
-    const options = {root, mode: 'full', minSize: 1, folderMinSize: 1};
     const js = await scan(options);
     const native = await scanNative({...options, nativePath});
-    assert.equal(js.files, NAMES.length);
-    assert.equal(js.bytes, NAMES.reduce((sum, [, bytes]) => sum + bytes, 0));
-    assert.equal(native.skipped, 0, 'no folder may be reported unreadable');
+    const added = new Set(NAMES.map(([file]) => path.join(root, file)));
+    const unexpected = js.results.filter(r => !added.has(r.path)).map(r => `${r.path} (${r.size})`);
+    assert.equal(js.files - before.files, NAMES.length, 'files added; others on the volume: ' + unexpected.join(', '));
+    assert.equal(js.bytes - before.bytes, NAMES.reduce((sum, [, bytes]) => sum + bytes, 0), 'bytes added');
+    // No folder the test made may be reported unreadable (folders Windows protects may be).
+    for (const f of native.folderResults.filter(f => /^[A-Z]:\\(sub|ünïcode)/.test(f.path))) assert.equal(f.partial, false, f.path + ' was not read completely');
     for (const key of ['files', 'folders', 'bytes', 'skipped', 'links', 'hardlinks', 'largeCount', 'largeBytes', 'folderCount']) assert.equal(native[key], js[key], key);
     const rows = list => list.map(r => [r.path, r.size, r.modified]);
     assert.deepEqual(rows(native.results), rows(js.results), 'largest files, sizes and modified times');
