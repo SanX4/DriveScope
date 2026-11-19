@@ -14,5 +14,8 @@ contextBridge.exposeInMainWorld('driveScope', {
   pause: paused => ipcRenderer.invoke('pause', Boolean(paused)),
   reveal: p => ipcRenderer.invoke('reveal', p),
   trash: paths => ipcRenderer.invoke('trash', paths),
+  binInfo: root => ipcRenderer.invoke('bin-info', root),
+  openRecycleBin: () => ipcRenderer.invoke('open-recycle-bin'),
+  showCleanupLog: () => ipcRenderer.invoke('show-cleanup-log'),
   progress: fn => {const handler = (_, data) => fn(data); ipcRenderer.on('progress', handler); return () => ipcRenderer.removeListener('progress', handler);}
 });

@@ -2,7 +2,9 @@
 (() => {
 // Windows reports used space as (capacity - free). A scan adds up logical file lengths. They only
 // agree loosely, so this returns the pieces and lets the interface explain the gap honestly.
-function reconcile(drive, stats) {
+// `bin` is the Recycle Bin size Windows reports for the drive ({bytes, items}), or null when unknown. It is shown
+// beside the figures, not subtracted: this account's own bin is inside the scan, other accounts' bins are not.
+function reconcile(drive, stats, bin = null) {
   if (!drive || !stats || !stats.done) return null;
   const used = Math.max(0, drive.total - drive.free);
   const scanned = Math.max(0, stats.bytes);
@@ -17,7 +19,7 @@ function reconcile(drive, stats) {
   if (stats.hardlinksUnchecked) reasons.push('hardlinks past the tracking limit were counted by name');
   // Both engines report cloud-only files; only the native engine reports allocated (on-disk) bytes.
   const allocated = Number.isFinite(stats.allocatedBytes) ? stats.allocatedBytes : null;
-  return {eligible, used, scanned, gap, share: used > 0 ? Math.min(1, scanned / used) : 0, reasons, allocated, cloudFiles: stats.cloudFiles || 0, cloudBytes: stats.cloudBytes || 0};
+  return {eligible, used, scanned, gap, share: used > 0 ? Math.min(1, scanned / used) : 0, reasons, allocated, cloudFiles: stats.cloudFiles || 0, cloudBytes: stats.cloudBytes || 0, bin: bin && Number.isFinite(bin.bytes) && bin.bytes > 0 ? {bytes: bin.bytes, items: Number.isFinite(bin.items) ? bin.items : 0} : null};
 }
 // Share of the scanned bytes for each of the largest file types, plus everything else.
 function typeShares(extensions, total, count = 8) {
