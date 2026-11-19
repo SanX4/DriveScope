@@ -64,3 +64,12 @@ jobs:
       - name: Installer lifecycle
         shell: powershell
         run: ./build/verify-installer.ps1 -Workspace "$env:RUNNER_TEMP\drivescope-lifecycle"
+      # The script sends the installed app's UI-check output to log files; show them when it fails.
+      - name: Installed app logs (on failure)
+        if: failure()
+        shell: powershell
+        run: |
+          Get-ChildItem "$env:RUNNER_TEMP\drivescope-lifecycle\work" -Recurse -Filter 'installed-ui*.log' -ErrorAction SilentlyContinue | ForEach-Object {
+            "=== $($_.FullName) ($($_.Length) bytes) ==="
+            Get-Content -LiteralPath $_.FullName -Tail 120
+          }
