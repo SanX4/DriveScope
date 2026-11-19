@@ -47,8 +47,9 @@ for (const [name, format] of [['exFAT', 'exfat'], ['FAT32', 'fat32']]) {
     assert.match(letter, /^[A-Z]$/, 'creating the virtual disk failed: ' + made.stdout + made.stderr);
     const root = letter + ':\\';
     for (const [file, bytes] of NAMES) {
-      const target = path.join(root, file);
-      await fs.mkdir(path.dirname(target), {recursive: true});
+      const target = path.join(root, file), folder = path.dirname(target);
+      // A drive root already exists, and Windows refuses mkdir on it even with `recursive`.
+      if (folder !== path.parse(folder).root) await fs.mkdir(folder, {recursive: true});
       await fs.writeFile(target, Buffer.alloc(bytes, 7));
     }
 
