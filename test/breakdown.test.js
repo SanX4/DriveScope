@@ -26,6 +26,13 @@ test('allocated bytes and cloud-only files are passed through when the scan engi
   assert.equal(plain.cloudFiles, 0);
 });
 
+test('the Recycle Bin size Windows reports is passed through beside the figures, and ignored when empty or unknown', () => {
+  assert.deepEqual(reconcile(drive, done, {bytes: 5000, items: 12}).bin, {bytes: 5000, items: 12});
+  assert.equal(reconcile(drive, done, {bytes: 5000, items: 12}).gap, 150); // shown, never subtracted
+  for (const none of [undefined, null, {bytes: 0, items: 0}, {bytes: NaN, items: 1}, {items: 3}]) assert.equal(reconcile(drive, done, none).bin, null);
+  assert.equal(reconcile(drive, done, {bytes: 9}).bin.items, 0);
+});
+
 test('quick, partial, stopped or in-progress scans are not offered as a drive reconciliation', () => {
   assert.equal(reconcile(drive, {...done, mode: 'quick'}).eligible, false);
   assert.equal(reconcile(drive, {...done, scope: 'C:\\Users'}).eligible, false);

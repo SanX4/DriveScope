@@ -4,6 +4,34 @@ User-facing notes. Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Safer cleanup
+
+- **More places are protected.** Besides Windows, Program Files, ProgramData, AppData and the Recycle Bin,
+  DriveScope now refuses folders named `.git`, `.ssh`, `.gnupg`, `.aws`, `.azure` and `.kube`, the folders left
+  by Windows upgrades and resets (`Windows.old`, `$WINDOWS.~BT`, `$WINDOWS.~WS`, `$SysReset`, `Recovery`), and
+  files that look like secrets (`.env`, `.env.*`, `id_rsa`, `id_ed25519` and their `.pub` files, `*.kdbx`, `*.pfx`,
+  `*.p12`). A Git pack file over 200 MB used to be offered for the Recycle Bin. Such rows now show a
+  **Protected** tag, their checkbox is off, and the tooltip says why.
+- **Hardlinked names cannot be recycled.** Moving one name of a file that has other names frees no space, and
+  the other names keep the file alive, so the checkbox is off and the row says so. If a second name appears
+  after the scan, the cleanup step notices and leaves the file alone.
+- **"Select visible files" only takes files that can actually be recycled**, instead of picking every row and
+  failing at the end.
+- **The confirmation shows the total size**, and adds a line when selected files are in a OneDrive folder:
+  moving them to the Recycle Bin also removes them from OneDrive online.
+- **A result card replaces the one-line message.** It shows how many files and how much data were moved, the
+  free space on the drive before and after, the Recycle Bin size before and after, and every file that was not
+  moved with the reason. It says plainly that free space only rises when you empty the Recycle Bin in Windows.
+  If the bin did not grow by the number of files moved, the card warns that some may not have gone there.
+  **Open Recycle Bin** opens Windows' own Recycle Bin window.
+- **If Windows will not take a file** (the Recycle Bin is turned off for the drive, or too small for the file)
+  DriveScope says so and says whether the file is still in place. It never deletes anything permanently.
+- **The Recycle Bin size appears in "Where the space went"** after a whole-drive Full scan, as Windows reports it.
+- **A local cleanup log.** Every cleanup writes one line per file (time, path, size, outcome) to
+  `cleanup-journal.jsonl` in DriveScope's app-data folder, flushed to disk at the start and end of each batch.
+  It stays on this PC, is kept to about 10 MB (one archive file), and **Show cleanup log** reveals it. If the log
+  cannot be written, the cleanup still proceeds and the result card says so.
+
 ## [1.4.0] - 2026-11-19
 
 Minor release: new capabilities, no breaking changes, installs over 1.3.1.

@@ -62,8 +62,12 @@
     </div>
   </section>
   <footer class="cleanup"><div><strong id="selected-count">No files selected</strong><p id="cleanup-note">Selected files are moved to Recycle Bin after confirmation.</p></div><button id="trash" class="secondary" disabled>Move to Recycle Bin</button><button id="manage-apps" class="secondary" hidden>Manage applications</button></footer>
+  <section id="cleanup-result" class="breakdown cleanup-result" aria-label="Cleanup result" hidden>
+    <div><h2 id="cleanup-result-title">Cleanup result</h2><dl id="cleanup-figures"></dl><p id="cleanup-result-note" class="muted"></p></div>
+    <div class="cleanup-actions"><button id="open-bin" class="small-button">Open Recycle Bin</button><button id="show-log" class="small-button">Show cleanup log</button><button id="dismiss-result" class="small-button">Dismiss</button></div>
+  </section>
   <p class="scan-details">Scans one drive at a time. Inaccessible items and links are skipped.</p>
   <div id="notice" role="alert" hidden><span id="notice-text"></span><button id="dismiss-notice" aria-label="Dismiss notification">×</button></div>
 </main>
-<script src="motion.js"></script><script src="filters.js"></script><script src="breakdown.js"></script><script src="renderer.js"></script>
+<script src="motion.js"></script><script src="filters.js"></script><script src="breakdown.js"></script><script src="protection.js"></script><script src="renderer.js"></script>
 </body></html>
