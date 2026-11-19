@@ -12,31 +12,35 @@ const LIMIT = 2000;
 const LINK_CAP = 1_000_000;
 // Distinct extensions tracked for the type breakdown; the rest share one bucket.
 const EXTENSION_CAP = 5000;
+// Larger files rank first; files of equal size rank by path (plain code-unit order, as in the native engine), so which
+// of many equal-sized files make the list does not depend on the order the walk met them.
+const ranksBefore = (a, b) => a.size !== b.size ? a.size > b.size : a.path < b.path;
 class LargestFiles {
   constructor(limit = LIMIT) { this.limit = limit; this.heap = []; }
+  // A min-heap on rank: the root is the entry that would be dropped first.
   add(file) {
     const h = this.heap;
     if (h.length === this.limit) {
-      if (file.size <= h[0].size) return;
+      if (!ranksBefore(file, h[0])) return;
       h[0] = file;
       let i = 0;
       while (true) {
         let j = i * 2 + 1;
         if (j >= h.length) break;
-        if (j + 1 < h.length && h[j + 1].size < h[j].size) j++;
-        if (h[i].size <= h[j].size) break;
+        if (j + 1 < h.length && ranksBefore(h[j], h[j + 1])) j++;
+        if (ranksBefore(h[j], h[i])) break;
         [h[i], h[j]] = [h[j], h[i]]; i = j;
       }
     } else {
       h.push(file); let i = h.length - 1;
       while (i > 0) {
         const p = (i - 1) >> 1;
-        if (h[p].size <= h[i].size) break;
+        if (ranksBefore(h[i], h[p])) break;
         [h[p], h[i]] = [h[i], h[p]]; i = p;
       }
     }
   }
-  sorted() { return [...this.heap].sort((a, b) => b.size - a.size || a.path.localeCompare(b.path)); }
+  sorted() { return [...this.heap].sort((a, b) => ranksBefore(a, b) ? -1 : ranksBefore(b, a) ? 1 : 0); }
   removeWhere(doomed) {
     const kept = this.heap.filter(item => !doomed(item));
     this.heap = [];
@@ -79,8 +83,29 @@ async function scan({root, mode, home, exclusions = [], browse = false, applicat
   const measuredApps = new Map();
   const appPaths = new Set(applications.filter(a => a.path).map(a => path.resolve(a.path).toLowerCase()));
   let folderCount = 0;
-  const enqueue = (dir, shallow, parent = null) => {
-    const node = {dir, parent, size: 0, files: 0, waiting: 0, scanned: false, incomplete: shallow, shallow};
+  // Windows lists a cloud-sync folder (OneDrive, Phone Link) as a link although it is an ordinary folder. Whether
+  // `dir` is one: the listing of its parent calls it a link while stat on it says directory. Cached per folder.
+  const cloudFolders = new Map();
+  const isCloudFolder = async dir => {
+    const parent = path.dirname(dir);
+    if (parent === dir) return false;
+    const key = normalize(dir);
+    if (cloudFolders.has(key)) return cloudFolders.get(key);
+    let cloud = false;
+    try {
+      const listed = (await fs.readdir(parent, {withFileTypes: true})).find(e => normalize(path.join(parent, e.name)) === key);
+      if (listed?.isSymbolicLink()) { const s = await fs.lstat(dir); cloud = s.isDirectory() && !s.isSymbolicLink(); }
+    } catch {}
+    cloudFolders.set(key, cloud);
+    return cloud;
+  };
+  // A scanned folder is in cloud scope when it, or any folder above it, is a cloud-sync folder.
+  const inCloudScope = async dir => {
+    for (let d = dir; path.dirname(d) !== d; d = path.dirname(d)) if (await isCloudFolder(d)) return true;
+    return false;
+  };
+  const enqueue = (dir, shallow, parent = null, cloud = false) => {
+    const node = {dir, parent, size: 0, files: 0, waiting: 0, scanned: false, incomplete: shallow, shallow, cloud};
     pending.set(dir, node);
     allNodes.push(node);
     if (parent) parent.waiting++;
@@ -103,7 +128,7 @@ async function scan({root, mode, home, exclusions = [], browse = false, applicat
       finish(node.parent);
     }
   };
-  const stats = {files: 0, folders: 0, bytes: 0, skipped: 0, links: 0, excluded: 0, hardlinks: 0, hardlinkBytes: 0, hardlinksUnchecked: false, largeCount: 0, largeBytes: 0, current: root, started: Date.now()};
+  const stats = {files: 0, folders: 0, bytes: 0, skipped: 0, links: 0, excluded: 0, hardlinks: 0, hardlinkBytes: 0, hardlinksUnchecked: false, cloudFiles: 0, cloudBytes: 0, largeCount: 0, largeBytes: 0, current: root, started: Date.now()};
   let actualRoot;
   try {actualRoot = await fs.realpath(root);} catch {}
   const category = {};
@@ -151,7 +176,7 @@ async function scan({root, mode, home, exclusions = [], browse = false, applicat
     while (paused() && !cancelled()) await new Promise(resolve => setTimeout(resolve, 100));
     if (pausing) {pausedMs += Date.now() - pauseStart; pausing = false;}
   };
-  const queue = [enqueue(root, mode === 'quick')];
+  const queue = [enqueue(root, mode === 'quick', null, mode !== 'quick' && await inCloudScope(root))];
   if (mode === 'quick') {
     const names = ['Downloads', 'Documents', 'Desktop', 'Videos', 'Pictures', 'Music'];
     const roots = names.map(n => path.join(root, n));
@@ -174,7 +199,7 @@ async function scan({root, mode, home, exclusions = [], browse = false, applicat
     }
     for (const dir of chosen) {
       if (excluded(dir)) {stats.excluded++; continue;}
-      try { const s = await fs.lstat(dir); if (s.isDirectory() && !s.isSymbolicLink()) queue.push(enqueue(dir, false)); } catch {}
+      try { const s = await fs.lstat(dir); if (s.isDirectory() && !s.isSymbolicLink()) queue.push(enqueue(dir, false, null, await inCloudScope(dir))); } catch {}
     }
   }
   let last = 0, lastFull = -Infinity;
@@ -213,31 +238,44 @@ async function scan({root, mode, home, exclusions = [], browse = false, applicat
             if (cancelled()) return;
             const p = path.join(dir, entry.name);
             if (excluded(p)) {stats.excluded++; node.incomplete = true; return;}
-            // On Windows Node also lists cloud-sync folders (OneDrive, Phone Link) as links, because they carry a
-            // reparse tag. This scanner cannot read file attributes, so it could not tell their online-only files
-            // from local ones: reading them would add every cloud file's size to the totals and offer those files
-            // for the Recycle Bin. It skips them, as it skips real links; the native engine reads them properly.
-            if (entry.isSymbolicLink()) {stats.links++; node.incomplete = true; return;}
-            if (entry.isDirectory()) {if (!shallow) queue.push(enqueue(p, false, node)); return;}
-            if (!entry.isFile()) return;
+            let isDirectory = entry.isDirectory(), isFile = entry.isFile(), cloudFolder = false;
+            // On Windows Node lists every reparse point as a link, including cloud-sync folders (OneDrive, Phone Link)
+            // and online-only files, which are ordinary to every other tool. Real links, junctions and app-execution
+            // aliases are still links to stat; anything stat shows as an ordinary folder or file is read, and a
+            // folder of that kind opens a cloud scope in which online-only files are recognised: this scanner cannot
+            // read file attributes, so inside that scope a file that has a size but no space allocated on disk is
+            // taken to be online-only. That also catches a tiny local file kept inside its directory record; it is
+            // then wrongly called cloud-only, which only keeps it out of the totals and out of the Recycle Bin,
+            // while the opposite mistake would offer a cloud file for deletion.
+            if (entry.isSymbolicLink()) {
+              let real;
+              try {real = await fs.lstat(p);} catch {}
+              if (!real || real.isSymbolicLink() || !(real.isDirectory() || real.isFile())) {stats.links++; node.incomplete = true; return;}
+              isDirectory = real.isDirectory(); isFile = real.isFile(); cloudFolder = isDirectory;
+            }
+            if (isDirectory) {if (!shallow) queue.push(enqueue(p, false, node, node.cloud || cloudFolder)); return;}
+            if (!isFile) return;
             try {
               const s = exact(await fs.lstat(p, {bigint: true}));
               if (!s.isFile() || s.isSymbolicLink()) {stats.links++; return;}
+              const cloud = node.cloud && s.blocks === 0 && s.size > 0;
               // A hardlinked file has several names but occupies space once. The bytes sit at the first name met
               // while the scan runs; resolveLinks() moves them to the name that sorts first when the walk is done.
-              let counted = s.size, repeated = false;
-              const key = s.nlink > 1 ? s.dev + ':' + s.ino : null;
+              let counted = cloud ? 0 : s.size, repeated = false;
+              const key = !cloud && s.nlink > 1 ? s.dev + ':' + s.ino : null;
               const claim = key && linkSeen.get(key);
               const track = key && !claim && linkSeen.size < LINK_CAP;
               if (claim) {repeated = true; counted = 0; stats.hardlinks++; stats.hardlinkBytes += s.size;}
               else if (key && !track) stats.hardlinksUnchecked = true;
+              // An online-only file is not stored on this PC: it is listed, but counts toward no total.
+              if (cloud) {stats.cloudFiles++; stats.cloudBytes += s.size;}
               stats.files++; stats.bytes += counted;
               node.size += counted; node.files++;
               const ext = path.extname(entry.name).toLowerCase();
               const kind = /\.(mp4|mkv|mov|avi|webm|m4v)$/.test(ext) ? 'Video' : /\.(zip|rar|7z|tar|gz|iso)$/.test(ext) ? 'Archives' : /\.(jpg|jpeg|png|webp|gif|heic|raw|psd)$/.test(ext) ? 'Images' : /\.(mp3|wav|flac|aac|m4a)$/.test(ext) ? 'Audio' : 'Other';
               category[kind] = (category[kind] || 0) + counted;
               const bucket = addExtension(ext, counted);
-              const file = {path: p, name: entry.name, size: s.size, modified: s.mtimeMs, kind, itemType: 'file',scope:root,identity:{dev:s.dev,ino:s.ino,birthtime:s.birthtimeMs},...(s.nlink > 1 ? {links: s.nlink} : {})};
+              const file = {path: p, name: entry.name, size: s.size, modified: s.mtimeMs, kind, itemType: 'file',scope:root,identity:{dev:s.dev,ino:s.ino,birthtime:s.birthtimeMs},...(s.nlink > 1 ? {links: s.nlink} : {}),...(cloud ? {cloud: true} : {})};
               if (key && (claim || track)) {
                 const sighting = {node, index: offset + position, size: s.size, kind, ext: bucket, file};
                 if (track) linkSeen.set(key, {first: sighting, best: sighting});
@@ -245,7 +283,7 @@ async function scan({root, mode, home, exclusions = [], browse = false, applicat
               }
               if (browse && dir === root) {childFiles.add(file); childFileCount++;}
               if (s.size >= minSize && !repeated) {
-                stats.largeCount++; stats.largeBytes += s.size;
+                if (!cloud) {stats.largeCount++; stats.largeBytes += s.size;}
                 largest.add(file);
               }
             } catch {stats.skipped++; node.incomplete = true;}

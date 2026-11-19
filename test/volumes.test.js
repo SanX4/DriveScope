@@ -25,6 +25,46 @@ const quote = text => "'" + text.replace(/'/g, "''") + "'";
 
 const FILES = [['a.txt', 1234], ['sub/b.bin', 5000], ['sub/deep/c.bin', 70000]];
 
+// exFAT and FAT32 need a virtual disk (VHD), and attaching one needs an elevated shell, so this is a second opt-in:
+//   (in an elevated PowerShell)  $env:DRIVESCOPE_TEST_VHD = '1'; node --test test/volumes.test.js
+// CI runners are elevated and set it. A 128 MB expandable disk is created, formatted, scanned and deleted.
+const elevated = process.platform === 'win32' && powershell(['-Command', '([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)']).stdout.trim() === 'True';
+const skipVhd = skip === 'Windows only' || skip === 'native helper not built' ? skip
+  : process.env.DRIVESCOPE_TEST_VHD !== '1' ? 'set DRIVESCOPE_TEST_VHD=1 in an elevated shell to run (attaches a virtual disk)'
+  : !elevated ? 'attaching a virtual disk needs an elevated shell'
+  : false;
+const NAMES = [...FILES, ['ünïcode — naïve.txt', 321], ['sub/Mixed Case/Report (final) v2.docx', 4096], ['empty.dat', 0]];
+for (const [name, format] of [['exFAT', 'exfat'], ['FAT32', 'fat32']]) {
+  test(`both engines agree on a ${name} volume`, {skip: skipVhd}, async t => {
+    const work = await fs.mkdtemp(path.join(os.tmpdir(), 'ds-vhd-'));
+    const vhd = path.join(work, 'volume.vhd');
+    t.after(async () => {
+      powershell(['-Command', `Dismount-DiskImage -ImagePath ${quote(vhd)} -ErrorAction SilentlyContinue | Out-Null`]);
+      await fs.rm(work, {recursive: true, force: true});
+    });
+    const made = powershell(['-File', path.join(__dirname, 'helpers', 'make-vhd.ps1'), '-Vhd', vhd, '-FileSystem', format]);
+    const letter = (made.stdout || '').trim().split(/\s+/).pop();
+    assert.match(letter, /^[A-Z]$/, 'creating the virtual disk failed: ' + made.stdout + made.stderr);
+    const root = letter + ':\\';
+    for (const [file, bytes] of NAMES) {
+      const target = path.join(root, file);
+      await fs.mkdir(path.dirname(target), {recursive: true});
+      await fs.writeFile(target, Buffer.alloc(bytes, 7));
+    }
+
+    const options = {root, mode: 'full', minSize: 1, folderMinSize: 1};
+    const js = await scan(options);
+    const native = await scanNative({...options, nativePath});
+    assert.equal(js.files, NAMES.length);
+    assert.equal(js.bytes, NAMES.reduce((sum, [, bytes]) => sum + bytes, 0));
+    assert.equal(native.skipped, 0, 'no folder may be reported unreadable');
+    for (const key of ['files', 'folders', 'bytes', 'skipped', 'links', 'hardlinks', 'largeCount', 'largeBytes', 'folderCount']) assert.equal(native[key], js[key], key);
+    const rows = list => list.map(r => [r.path, r.size, r.modified]);
+    assert.deepEqual(rows(native.results), rows(js.results), 'largest files, sizes and modified times');
+    assert.deepEqual(native.folderResults.map(f => [f.path, f.size, f.files]), js.folderResults.map(f => [f.path, f.size, f.files]), 'folder totals');
+  });
+}
+
 for (const [name, systems] of [['UDF', 4], ['CDFS (ISO 9660 + Joliet)', 3]]) {
   test(`both engines agree on a ${name} volume`, {skip}, async t => {
     const work = await fs.mkdtemp(path.join(os.tmpdir(), 'ds-volume-'));

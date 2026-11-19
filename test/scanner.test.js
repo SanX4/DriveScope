@@ -17,6 +17,15 @@ test('bounded heap retains only the largest entries in descending order', () => 
   for (const n of [7, 1, 9, 4, 12, 2]) heap.add({size: n, path: String(n)});
   assert.deepEqual(heap.sorted().map(f => f.size), [12,9,7]);
 });
+test('equal-sized files rank by path, so the kept list does not depend on the order they arrive in', () => {
+  const files = ['d', 'a', 'c', 'e', 'b', 'f'].map(name => ({size: 5, path: name})).concat([{size: 9, path: 'z'}, {size: 1, path: 'a1'}]);
+  const orders = [files, [...files].reverse(), [...files].sort((x, y) => x.path < y.path ? 1 : -1)];
+  for (const order of orders) {
+    const heap = new LargestFiles(4);
+    for (const file of order) heap.add(file);
+    assert.deepEqual(heap.sorted().map(f => f.path), ['z', 'a', 'b', 'c']);
+  }
+});
 test('default large-file boundary is strictly above 200 MB, while small files still contribute to folders',async t=>{
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'ds-large-boundary-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
   const cutoff=200*1024**2;
@@ -49,16 +58,54 @@ test('junctions are skipped rather than followed outside the selected drive', as
   const result = await scan({root, mode:'quick', minSize:1,folderMinSize:100});
   assert.equal(result.links, 1); assert.equal(result.files,4); assert.ok(!result.results.some(f => f.path.includes('junction')));
 });
-test('entries the listing calls links are not entered, even cloud-sync folders that lstat shows as ordinary', async t => {
-  // Windows lists cloud-sync folders such as OneDrive as links because of their reparse tag. This scanner cannot
-  // tell their online-only files from local ones, so it deliberately skips them rather than count cloud sizes.
+// Stand-in for Windows: the listing calls `listedAsLink` entries links (any reparse point, as Node does there), stat
+// shows `statLinks` as links (real links) and the rest as ordinary, and `placeholders` have no allocated blocks.
+function windowsLike({listedAsLink = [], statLinks = [], placeholders = []}) {
   const metadata = require('../src/scan-fs');
+  const asLink = {isSymbolicLink: () => true, isDirectory: () => false, isFile: () => false};
+  return {...metadata,
+    readdir: async (dir, options) => (await metadata.readdir(dir, options)).map(entry => listedAsLink.includes(entry.name) ? {name: entry.name, ...asLink} : entry),
+    lstat: async (p, options) => {
+      const name = path.basename(p), stat = await metadata.lstat(p, options);
+      if (statLinks.includes(name)) return {...asLink, size: 0, mtimeMs: 0, birthtimeMs: 0, dev: 0, ino: 0, nlink: 1};
+      if (!placeholders.includes(name)) return stat;
+      return new Proxy(stat, {get: (target, key) => key === 'blocks' ? (options?.bigint ? 0n : 0) : typeof target[key] === 'function' ? target[key].bind(target) : target[key]});
+    }
+  };
+}
+test('a folder the listing calls a link but stat shows as ordinary is read, and its online-only files are cloud-only', async t => {
+  // Windows lists cloud-sync folders such as OneDrive as links because of their reparse tag. They are read; inside
+  // them a file with a size but nothing allocated on disk is online-only: listed and flagged, never counted.
   const root = await fixture(t);
-  const claimsLink = new Set(['hidden']);
-  const listing = {...metadata, readdir: async (dir, options) => (await metadata.readdir(dir, options)).map(entry => claimsLink.has(entry.name) ? {name: entry.name, isSymbolicLink: () => true, isDirectory: () => false, isFile: () => false} : entry)};
-  const result = await scan({root, mode: 'full', minSize: 1, folderMinSize: 1, metadataFS: listing});
+  const metadataFS = windowsLike({listedAsLink: ['hidden'], placeholders: ['large.bin']});
+  const result = await scan({root, mode: 'full', minSize: 1, folderMinSize: 1, metadataFS});
+  assert.equal(result.links, 0); assert.equal(result.files, 5); assert.equal(result.bytes, 601);
+  assert.equal(result.cloudFiles, 1); assert.equal(result.cloudBytes, 900);
+  assert.equal(result.largeCount, 4); assert.equal(result.largeBytes, 601);
+  const row = result.results.find(f => f.name === 'large.bin');
+  assert.ok(row && row.cloud === true && row.size === 900, 'the online-only file is listed and flagged');
+  assert.ok(!result.results.some(f => f.cloud && f.name !== 'large.bin'), 'nothing outside the cloud folder is flagged');
+  assert.equal(result.categories.Other, 101, 'the online-only file adds nothing to its category');
+});
+test('a scan that starts inside a cloud-sync folder is in cloud scope from its first file', async t => {
+  const root = await fixture(t);
+  const metadataFS = windowsLike({listedAsLink: ['hidden'], placeholders: ['large.bin']});
+  const result = await scan({root: path.join(root, 'hidden'), mode: 'full', minSize: 1, folderMinSize: 1, metadataFS});
+  assert.equal(result.files, 1); assert.equal(result.bytes, 0); assert.equal(result.cloudFiles, 1); assert.equal(result.cloudBytes, 900);
+  assert.equal(result.results[0].cloud, true);
+});
+test('local files are never taken for online-only ones outside a cloud-sync folder', async t => {
+  const root = await fixture(t);
+  const result = await scan({root, mode: 'full', minSize: 1, folderMinSize: 1, metadataFS: windowsLike({placeholders: ['large.bin']})});
+  assert.equal(result.cloudFiles, 0); assert.equal(result.bytes, 1501);
+  assert.ok(!result.results.some(f => f.cloud));
+});
+test('entries stat shows as links are skipped, whatever the listing says', async t => {
+  const root = await fixture(t);
+  const metadataFS = windowsLike({listedAsLink: ['hidden'], statLinks: ['hidden']});
+  const result = await scan({root, mode: 'full', minSize: 1, folderMinSize: 1, metadataFS});
   assert.equal(result.links, 1); assert.equal(result.files, 4); assert.equal(result.bytes, 601);
-  assert.ok(!result.results.some(f => f.name === 'large.bin'), 'nothing behind the listed link is counted');
+  assert.ok(!result.results.some(f => f.name === 'large.bin'), 'nothing behind a real link is counted');
 });
 test('cancellation stops traversal and produces explicitly partial results', async t => {
   const root = await fixture(t); let stop = false, last;

@@ -26,7 +26,7 @@ async function run() {
         engineNote = 'Compatibility scanner: the fast scanner could not start.';
       }
     } else if (requested === 'native') throw new Error('The native scanner is not available.');
-    else engineNote = 'Compatibility scanner: cloud-only files are not identified.';
+    else engineNote = 'Compatibility scanner: the fast scanner is not available.';
   } else engineNote = 'Compatibility scanner (selected).';
   return scan({...options, engineNote});
 }

@@ -44,7 +44,7 @@ test('the single open call is directory-only with list and read-attributes acces
 test('the OS surface is limited to directory listing, link detection and path/volume queries', () => {
   const body = code(files['winfs.rs']);
   const imports = [...body.matchAll(/^\s*fn (\w+)\(/gm)].map(m => m[1]).filter(n => /^(Nt|Rtl|Close|Get)/.test(n));
-  assert.deepEqual(imports.sort(), ['CloseHandle', 'GetFileInformationByHandleEx', 'GetFinalPathNameByHandleW', 'GetVolumeInformationW', 'NtCreateFile', 'NtQueryDirectoryFile', 'RtlNtStatusToDosError']);
+  assert.deepEqual(imports.sort(), ['CloseHandle', 'GetFileInformationByHandleEx', 'GetFinalPathNameByHandleW', 'GetVolumeInformationByHandleW', 'GetVolumeInformationW', 'NtCreateFile', 'NtQueryDirectoryFile', 'RtlNtStatusToDosError']);
 });
 
 test('the packaged helper location matches what the app launches, and the build produces it first', () => {
