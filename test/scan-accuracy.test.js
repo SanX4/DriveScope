@@ -129,7 +129,11 @@ test('cancelling while paused ends the scan with partial results', async t => {
 test('interim progress is light; sorted result lists arrive on the full interval and in the final message', async t => {
   const root = await tree(t, [['a/1.bin', 10], ['b/2.bin', 10], ['c/3.bin', 10]]);
   const ticks = [];
-  await scan({root, mode: 'full', concurrency: 1, progressInterval: 1, fullInterval: 60000, minSize: 1, onProgress: p => ticks.push(p)});
+  // Progress is throttled by the clock (1 ms here), and a scan of three tiny files can finish inside one or two
+  // milliseconds on a fast machine, giving fewer interim ticks than the test needs. A short pause per folder keeps it steady.
+  const metadata = require('../src/scan-fs');
+  const slow = {...metadata, readdir: async (...args) => { await new Promise(resolve => setTimeout(resolve, 4)); return metadata.readdir(...args); }};
+  await scan({root, mode: 'full', concurrency: 1, progressInterval: 1, fullInterval: 60000, minSize: 1, metadataFS: slow, onProgress: p => ticks.push(p)});
   const interim = ticks.filter(p => !p.done);
   assert.ok(interim.length >= 2);
   assert.equal(interim.filter(p => !p.light).length <= 1, true);
