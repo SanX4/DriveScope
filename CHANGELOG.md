@@ -18,10 +18,9 @@ Minor release: new capabilities, no breaking changes, installs over 1.3.1.
   runs and the scan scope note says "Compatibility scanner".
 - **Other file systems.** The helper falls back to simpler directory listings on volumes that refuse
   the extended one. Tested on mounted UDF and CDFS discs and on a network path (this computer's own
-  administrative share). exFAT and FAT32 have a test that builds a virtual disk of each, but attaching
-  a virtual disk needs administrator rights, so that test has not been run yet (it is set to run in
-  CI); the code path they take is the one the disc tests exercise. Hardlink detection needs file IDs,
-  so it runs on NTFS and ReFS only.
+  administrative share). exFAT and FAT32 are tested on virtual disks of each, built in CI (attaching a
+  virtual disk needs administrator rights, so the test is skipped in an ordinary shell). Hardlink
+  detection needs file IDs, so it runs on NTFS and ReFS only.
 - **Cloud-only files.** OneDrive-style online-only files are shown with a **Cloud only** tag, counted
   separately, left out of scanned totals, and cannot be selected for the Recycle Bin (removing one would
   delete the cloud copy). The fast scanner reads the file attributes; the compatibility scanner, which
