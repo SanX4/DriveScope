@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Unit tests (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      # The unit tests never start Electron, so skip its ~100 MB binary download.
+      ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26.x
+          cache: npm
+      - name: Tool versions
+        run: |
+          node --version
+          npm --version
+          rustc --version
+          cargo --version
+      - name: Install
+        run: npm ci
+      # The windows-latest image ships Rust with the MSVC toolchain. Building the helper first means
+      # the JavaScript-versus-native parity tests run instead of being skipped.
+      - name: Native helper
+        working-directory: native/drivescope-scan
+        run: |
+          cargo build --release --locked
+          cargo test --release --locked
+      - name: Unit tests
+        run: npm test
+
+  installer:
+    name: Installer build and lifecycle (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26.x
+          cache: npm
+      - name: Install
+        run: npm ci
+      # Builds the native helper, packages the app and writes the ownership manifest.
+      - name: Build installer
+        run: npm run build
+      # The installer test writes per-user registry entries and shortcuts, so it only runs on this
+      # throwaway runner (never on a developer's own account in automation).
+      - name: Installer lifecycle
+        shell: powershell
+        run: ./build/verify-installer.ps1 -Workspace "$env:RUNNER_TEMP\drivescope-lifecycle"
+      # The script sends the installed app's UI-check output to log files; show them when it fails.
+      - name: Installed app logs (on failure)
+        if: failure()
+        shell: powershell
+        run: |
+          Get-ChildItem "$env:RUNNER_TEMP\drivescope-lifecycle\work" -Recurse -Filter 'installed-ui*.log' -ErrorAction SilentlyContinue | ForEach-Object {
+            "=== $($_.FullName) ($($_.Length) bytes) ==="
+            Get-Content -LiteralPath $_.FullName -Tail 120
+          }

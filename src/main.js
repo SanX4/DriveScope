@@ -8,31 +8,41 @@ const {Worker} = require('node:worker_threads');
 const {inventory, onDrive} = require('./applications');
 const {within, directoryIn, reportCSV} = require('./features');
 const {protectedPath,validateRecycle,createReport} = require('./file-actions');
+const {readExclusions,withExclusions} = require('./settings-store');
 const run = promisify(execFile);
 let win, active, knownDrives = [], knownFiles = new Map(), knownFolders = new Set(), appFolders = new Set(), busy = false, inventoryPromise;
 const testApplications = new Map();
 let snapshot = null, detailSnapshot = null, detailFiles = new Map(), detailFolders = new Set();
 let preferences = {}, preferencesLoaded = false;
 const workerPath = () => app.isPackaged ? path.join(process.resourcesPath, 'app.asar.unpacked', 'src', 'scan-worker.js') : path.join(__dirname, 'scan-worker.js');
-function available(root) {if (!knownDrives.some(d => d.root === root)) throw new Error('Choose an available drive.');}
+function available(root) {const drive = knownDrives.find(d => d.root === root); if (!drive) throw new Error('Choose an available drive.'); return drive;}
 async function settings(root) {
-  available(root);
+  const drive = available(root);
   if (!preferencesLoaded) {
     try {preferences = JSON.parse(await fs.readFile(path.join(app.getPath('userData'),'scan-settings.json'),'utf8')); if (!preferences || Array.isArray(preferences) || typeof preferences !== 'object') preferences = {};}
     catch (e) {if (e.code !== 'ENOENT' && !(e instanceof SyntaxError)) throw e; preferences = {};}
     preferencesLoaded = true;
   }
-  const value = preferences[root];
-  return {exclusions: Array.isArray(value?.exclusions) ? value.exclusions.filter(p => typeof p === 'string' && path.isAbsolute(p) && within(root,p)).slice(0,100) : []};
+  return {exclusions: readExclusions(preferences, drive)};
 }
 async function saveSettings(root, exclusions) {
   await settings(root);
-  const next = {...preferences,[root]: {exclusions}};
+  const next = withExclusions(preferences, available(root), exclusions);
   const file = path.join(app.getPath('userData'),'scan-settings.json');
   await fs.mkdir(path.dirname(file), {recursive:true});
   await fs.writeFile(file+'.tmp', JSON.stringify(next,null,2)); await fs.rename(file+'.tmp',file);
   preferences = next; return {exclusions};
 }
+// Folders Windows reports for this user (follows redirection, e.g. OneDrive or a second drive).
+function windowsKnownFolders() {
+  const found = [];
+  for (const name of ['downloads','documents','desktop','videos','pictures','music']) {try {found.push(app.getPath(name));} catch {}}
+  return found.filter(p => typeof p === 'string' && path.isAbsolute(p));
+}
+// The optional native scan helper (see native/drivescope-scan). Absent or failing, the JS scanner is used.
+const nativePath = () => app.isPackaged ? path.join(process.resourcesPath, 'native', 'drivescope-scan.exe') : path.join(__dirname, '..', 'native', 'drivescope-scan', 'target', 'release', 'drivescope-scan.exe');
+let nativeFailed = false;
+const engineChoice = () => nativeFailed ? 'js' : undefined;
 const getInventory = () => inventoryPromise ||= inventory().catch(e => {inventoryPromise = null; throw e;});
 async function appsFor(root) {
   if (!knownDrives.some(d => d.root === root)) throw new Error('Choose an available drive.');
@@ -52,10 +62,10 @@ if(!verify) {
 }
 async function drives() {
   if (process.platform !== 'win32') return [];
-  const command = 'Get-CimInstance Win32_LogicalDisk | Where-Object {$_.DriveType -in 2,3} | Select-Object DeviceID,VolumeName,Size,FreeSpace,DriveType | ConvertTo-Json -Compress';
+  const command = 'Get-CimInstance Win32_LogicalDisk | Where-Object {$_.DriveType -in 2,3} | Select-Object DeviceID,VolumeName,VolumeSerialNumber,Size,FreeSpace,DriveType | ConvertTo-Json -Compress';
   const {stdout} = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], {windowsHide: true, timeout: 20000});
   const raw = JSON.parse(stdout.trim() || '[]');
-  knownDrives = (Array.isArray(raw) ? raw : [raw]).filter(d => Number(d.Size) > 0).map(d => ({root: d.DeviceID + '\\', label: d.VolumeName || (d.DriveType === 2 ? 'Removable drive' : 'Local disk'), total: Number(d.Size), free: Number(d.FreeSpace)}));
+  knownDrives = (Array.isArray(raw) ? raw : [raw]).filter(d => Number(d.Size) > 0).map(d => ({root: d.DeviceID + '\\', label: d.VolumeName || (d.DriveType === 2 ? 'Removable drive' : 'Local disk'), serial: typeof d.VolumeSerialNumber === 'string' ? d.VolumeSerialNumber.trim() : '', total: Number(d.Size), free: Number(d.FreeSpace)}));
   return knownDrives;
 }
 function allowed(p) {if (typeof p !== 'string' || (!knownFiles.has(p) && !detailFiles.has(p))) throw new Error('Choose a file from the current scan.'); return detailFiles.get(p) || knownFiles.get(p);}
@@ -79,7 +89,7 @@ ipcMain.handle('save-exclusions', async (_, {root, exclusions} = {}) => {
 ipcMain.handle('start', async (_, config) => {
   if (active || busy) throw new Error('A scan or cleanup is already running.');
   if (!config || !knownDrives.some(d => d.root === config.root) || !['quick', 'full'].includes(config.mode)) throw new Error('Choose an available drive and scan mode.');
-  const job = {worker: null, cancelled: false};
+  const job = {worker: null, cancelled: false, kind: 'scan'};
   active = job;
   let scope, exclusions;
   try {scope = await directoryIn(config.root,config.scope || config.root); exclusions = (await settings(config.root)).exclusions; if(exclusions.some(e=>within(e,scope))) throw new Error('This scan folder is excluded. Remove its exclusion first.');}
@@ -89,7 +99,8 @@ ipcMain.handle('start', async (_, config) => {
   try {const data = await appsFor(config.root); applications = [...data.apps,...data.drivers]; unlocated = data.unlocated;unlocatedDrivers=data.unlocatedDrivers;} catch(e) {inventoryError = 'Application inventory unavailable: ' + e.message;}
   let worker;
   applications = applications.filter(a => a.path && within(scope,a.path) && !exclusions.some(e=>within(e,a.path)));
-  try {worker = new Worker(workerPath(), {workerData: {root: scope, mode: config.mode, home: scope === path.resolve(config.root) ? os.homedir() : null, exclusions, applications}});} catch(e) {active = null; throw e;}
+  const wholeDrive = scope === path.resolve(config.root);
+  try {worker = new Worker(workerPath(), {workerData: {root: scope, mode: config.mode, home: wholeDrive ? os.homedir() : null, quickRoots: wholeDrive ? windowsKnownFolders() : [], exclusions, applications, nativePath: nativePath(), engine: engineChoice()}});} catch(e) {active = null; throw e;}
   job.worker = worker;
   if (job.cancelled) worker.postMessage('cancel');
   worker.on('message', data => {
@@ -98,6 +109,8 @@ ipcMain.handle('start', async (_, config) => {
     if (data.folderResults) knownFolders = new Set(data.folderResults.map(f => f.path));
     if (inventoryError) data.inventoryError = inventoryError;
     data.unlocated = unlocated;data.unlocatedDrivers=unlocatedDrivers;
+    // A helper that dies mid-scan is not trusted again this session; the next scan uses the JS scanner.
+    if (data.error && data.engine === 'native') {nativeFailed = true; data.error += ' The next scan will use the compatibility scanner.';}
     if (!win.isDestroyed()) win.webContents.send('progress', data);
     if (data.done && active === job) active = null;
   });
@@ -113,7 +126,7 @@ ipcMain.handle('browse', async (_, p) => {
     const scope = await directoryIn(snapshot.scope,p);
     if(snapshot.exclusions.some(e=>within(e,scope))) throw new Error('This folder is excluded.');
     const data = await new Promise((resolve,reject) => {
-      const worker = new Worker(workerPath(),{workerData:{root:scope,mode:'full',exclusions:snapshot.exclusions,browse:true,minSize:0}}); job.worker = worker;
+      const worker = new Worker(workerPath(),{workerData:{root:scope,mode:'full',exclusions:snapshot.exclusions,browse:true,minSize:0,nativePath:nativePath(),engine:engineChoice()}}); job.worker = worker;
       if(job.cancelled) worker.postMessage('cancel');
       let finished = false;
       worker.on('message', d => {if(d.done) {finished=true; d.error ? reject(new Error(d.error)) : resolve(d);} else if(!win.isDestroyed()) win.webContents.send('browse-progress',{current:d.current,files:d.files});});
@@ -143,6 +156,8 @@ ipcMain.handle('export', async (_, request = {}) => {
   } finally {busy=false;}
 });
 ipcMain.handle('cancel', () => {if (active) {active.cancelled = true; active.worker?.postMessage('cancel');}});
+// Pausing only applies to the main scan, not to a folder review.
+ipcMain.handle('pause', (_, paused) => {if (active?.kind === 'scan' && active.worker) active.worker.postMessage(paused ? 'pause' : 'resume');});
 ipcMain.handle('reveal', async (_, p) => {
   if (knownFolders.has(p) || detailFolders.has(p) || appFolders.has(p) || p === detailSnapshot?.scope) {
     const s = await fs.lstat(p); if (!s.isDirectory()) throw new Error('Folder is no longer available.');
@@ -155,6 +170,7 @@ ipcMain.handle('trash', async (_, paths) => {
   if (!Array.isArray(paths) || !paths.length || paths.length > 2000) throw new Error('Select files first.');
   paths = [...new Set(paths)];
   const items = paths.map(p => allowed(p));
+  if (items.some(i => i.cloud)) throw new Error('Cloud-only files are not stored on this PC and cannot be moved to the Recycle Bin here. Deselect them.');
   // System paths can be inspected but never removed through this app.
   if (paths.some(protectedPath)) throw new Error('Windows, application data, and drive-root files are protected. Open their folder to review them.');
   busy = true;
