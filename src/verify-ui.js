@@ -21,7 +21,8 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell}) {
     assert.equal(await evaluate('document.getElementById("used-percent").firstChild.nodeValue'), await evaluate('Math.round((state.drive.total-state.drive.free)/state.drive.total*100)+"%"'), 'Capacity summary reflects the selected drive');
   assert.ok(await evaluate('window.driveScope.start({root:"invalid", mode:"full"}).then(()=>false,()=>true)'), 'Invalid scan root rejected');
   assert.ok(await evaluate('window.driveScope.reveal("C:\\invalid").then(()=>false,()=>true)'), 'Unscanned paths rejected');
-  const root = await fs.mkdtemp(path.join(os.tmpdir(),'drivescope-ui-fixture-'));
+  // Not under %TEMP%: that is inside AppData, which the cleanup step protects, so its rows could not be selected.
+  const root = await fs.mkdtemp(path.join(os.homedir(),'DriveScope-ui-fixture-'));
   try {
     for (const [name,bytes] of [['Downloads/holiday-film.mp4',224*1024**2],['Downloads/photo-library.zip',217*1024**2],['Documents/project-notes.txt',212*1024**2]]) {
       const p = path.join(root,name); await fs.mkdir(path.dirname(p),{recursive:true}); const file = await fs.open(p,'w'); await file.truncate(bytes); await file.close();
@@ -252,7 +253,66 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell}) {
       assert.ok(await evaluate(`window.driveScope.export({view:'files',paths:${chosen}}).then(()=>false,e=>e.message.includes('already exists'))`));
       assert.equal(await fs.readFile(report,'utf8'),'Original report');
     } finally {dialog.showMessageBox=messageBox;shell.trashItem=trashItem;dialog.showSaveDialog=saveDialog;await fs.rm(cleanupRoot,{recursive:true,force:true});}
-    console.log('UI verification passed: scan and browse workflows, filters, exports, accessibility, layouts, cancelled/denied cleanup, changed-file rejection and exclusive report creation. Native dialogs and recycle calls are simulated; scan traversal and file preservation checks are real.');
+    // Row-level protection, the confirmation text and the result card, driven through the real interface. Only the native
+    // confirmation dialog and shell.trashItem are simulated (the "recycle" deletes the file so the scan state stays honest).
+    const cardRoot=await fs.mkdtemp(path.join(os.homedir(),'DriveScope-verification-'));
+    const journalFile=path.join(app.getPath('userData'),'cleanup-journal.jsonl');
+    const oneDrive=process.env.OneDrive;
+    try {
+      const big=async(...parts)=>{const p=path.join(cardRoot,...parts);await fs.mkdir(path.dirname(p),{recursive:true});const fd=await fs.open(p,'wx');await fd.truncate(212*1024**2);await fd.close();return p;};
+      const plain=await big('Videos','plain.bin'),synced=await big('Synced','synced.bin'),aborted=await big('Videos','aborted.bin'),linked=await big('Videos','linked.bin'),repo=await big('code','.git','objects','pack.pack');
+      await fs.link(linked,path.join(cardRoot,'Videos','linked-twin.bin'));
+      addTestDrive(cardRoot,[]);
+      await evaluate(`view('files');state.running=true;state.stats=null;window.driveScope.start({root:${JSON.stringify(cardRoot)},mode:'full'});`);await waitFor('state.stats?.done===true && !state.running');
+      const rows=await evaluate(`[...document.querySelectorAll('#files tr')].map(tr=>({name:tr.querySelector('.file-link').textContent,disabled:tr.querySelector('input').disabled,title:tr.querySelector('input').title,flags:[...tr.querySelectorAll('.link-flag,.cloud-flag')].map(f=>f.textContent)}))`);
+      const row=name=>rows.find(r=>r.name===name);
+      assert.equal(row('plain.bin').disabled,false,'An ordinary file can be selected');
+      assert.equal(row('pack.pack').disabled,true,'A file inside a Git repository cannot be selected');assert.match(row('pack.pack').title,/Git repository/);assert.ok(row('pack.pack').flags.includes('Protected'));
+      const names=rows.filter(r=>/^linked/.test(r.name));assert.ok(names.length>=1,'The hardlinked file is listed');
+      for(const r of names) {assert.equal(r.disabled,true,'A hardlinked name cannot be selected');assert.match(r.title,/other names/);assert.ok(r.flags.some(f=>/2 links/.test(f)));}
+      // "Select visible files" only takes what the cleanup step would accept.
+      await evaluate('document.getElementById("select-page").click();');
+      assert.deepEqual((await evaluate('[...state.selected]')).sort(),[plain,synced,aborted].sort(),'Select-all skips protected and hardlinked rows');
+      await evaluate('document.getElementById("select-page").click();');assert.equal(await evaluate('state.selected.size'),0);
+      // Move one ordinary file: the dialog shows its total size, and the card shows the result and where the log is.
+      const pick=p=>evaluate(`document.querySelectorAll('#files tr').forEach(tr=>{const i=tr.querySelector('input');if(!i.disabled&&tr.querySelector('.file-path').textContent===${JSON.stringify(p)}&&!i.checked) i.click();});`);
+      let dialogOptions=null;const recycled=[];
+      dialog.showMessageBox=async(...args)=>{dialogOptions=args.at(-1);return {response:1};};
+      shell.trashItem=async p=>{recycled.push(p);await fs.rm(p);};
+      await fs.rm(journalFile,{force:true});delete process.env.OneDrive;
+      await pick(plain);await evaluate('document.getElementById("trash").click();');await waitFor('!state.cleaning && !document.getElementById("cleanup-result").hidden');
+      assert.deepEqual(recycled,[plain]);assert.match(dialogOptions.detail,/Total size: 212\.0 MB/);assert.ok(!/OneDrive/.test(dialogOptions.detail),'No OneDrive line for an ordinary folder');
+      assert.equal(await evaluate('document.getElementById("cleanup-result-title").textContent'),'Moved 1 file to the Recycle Bin');
+      const labels=await evaluate('[...document.querySelectorAll("#cleanup-figures dt")].map(d=>d.textContent)');
+      assert.ok(labels.includes('Size moved') && labels.some(l=>l.startsWith('Free space on ')),'Free space before and after are shown');
+      assert.match(await evaluate('document.getElementById("cleanup-result-note").textContent'),/does not free space by itself/);
+      assert.equal(await evaluate('document.getElementById("show-log").hidden'),false);
+      const lines=(await fs.readFile(journalFile,'utf8')).trim().split('\n').map(l=>JSON.parse(l));
+      assert.deepEqual(lines.map(l=>l.type),['batch-start','file','batch-end','closed'],'The cleanup journal records the batch');
+      assert.equal(lines[1].result,'moved');assert.equal(lines[1].path,plain);assert.ok(lines.every(l=>!Number.isNaN(Date.parse(l.at))));
+      assert.ok(!(await evaluate('state.results.some(f=>f.path===' + JSON.stringify(plain) + ')')),'The moved file leaves the list');
+      // A file in a OneDrive folder: the dialog warns that online copies go too.
+      process.env.OneDrive=path.join(cardRoot,'Synced');
+      await pick(synced);await evaluate('document.getElementById("trash").click();');await waitFor('!state.cleaning');
+      assert.match(dialogOptions.detail,/is in OneDrive: moving it to the Recycle Bin also removes it from OneDrive online/);
+      delete process.env.OneDrive;
+      // Windows refusing to recycle: the card says so, in plain words, and that the file was left alone.
+      shell.trashItem=async()=>{throw new Error('Operation was aborted');};
+      await pick(aborted);await evaluate('document.getElementById("trash").click();');await waitFor('!state.cleaning');
+      assert.equal(await evaluate('document.getElementById("cleanup-result-title").textContent'),'Nothing was moved');
+      const failure=await evaluate('document.querySelector("#cleanup-figures dd.warn").textContent');assert.match(failure,/would not move this file to the Recycle Bin/);assert.match(failure,/left where it is/);
+      assert.ok((await fs.stat(aborted)).isFile(),'A refused recycle leaves the file in place');
+      // The bin check warning, and the card going away again.
+      await evaluate(`showCleanupResult({removed:['D:\\\\a.bin','D:\\\\b.bin'],failed:[],summary:{root:'D:\\\\',bytes:2097152,before:{free:50*2**30,bin:{bytes:0,items:4}},after:{free:50*2**30,bin:{bytes:0,items:4}},binCheck:'short',journal:'x',journalError:'disk full'}})`);
+      assert.ok((await evaluate('document.querySelector("#cleanup-figures dd.warn").textContent')).includes('4 items'),'A Recycle Bin that did not grow is flagged');
+      const warnNote=await evaluate('document.getElementById("cleanup-result-note").textContent');assert.match(warnNote,/fewer items than files were moved/);assert.match(warnNote,/cleanup log could not be written: disk full/);
+      await evaluate('document.getElementById("dismiss-notice").click();document.getElementById("cleanup-result").scrollIntoView({block:"center"});');
+      await settle();await fs.writeFile(path.join(shots,'DriveScope-cleanup-result.png'),(await win.webContents.capturePage()).toPNG());
+      win.setSize(780,760);await settle();assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth'),'The result card fits narrow windows');
+      await evaluate('document.getElementById("dismiss-result").click();');assert.equal(await evaluate('document.getElementById("cleanup-result").hidden'),true);
+      assert.ok((await fs.stat(repo)).isFile() && (await fs.stat(linked)).isFile(),'Protected and hardlinked files were never touched');
+    } finally {dialog.showMessageBox=messageBox;shell.trashItem=trashItem;if(oneDrive===undefined) delete process.env.OneDrive;else process.env.OneDrive=oneDrive;await fs.rm(cardRoot,{recursive:true,force:true});}
+    console.log('UI verification passed: scan and browse workflows, filters, exports, accessibility, layouts, cancelled/denied cleanup, changed-file rejection, protected and hardlinked rows, cleanup result card and journal, and exclusive report creation. Native dialogs and recycle calls are simulated; scan traversal and file preservation checks are real.');
   } finally {await fs.rm(root,{recursive:true,force:true});}
 }
 module.exports = {verifyUI};
