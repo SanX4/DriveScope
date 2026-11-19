@@ -8,6 +8,7 @@ const fsSync = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
+const {spawnSync} = require('node:child_process');
 const {scan} = require('../src/scanner');
 const {scanNative, nativeAvailable} = require('../src/native-engine');
 const nativePath = path.resolve(__dirname, '../native/drivescope-scan/target/release/drivescope-scan.exe');
@@ -104,17 +105,103 @@ test('junctions and exclusions are handled identically', {skip}, async t => {
   assert.ok(native2.folderResults.some(f => f.partial));
 });
 
-test('hardlinked files are counted once by both engines', {skip}, async t => {
+test('hardlinked files are counted once, under the same name, by both engines', {skip}, async t => {
   const root = await tree(t, [['a/movie.mp4', 1000], ['a/other.txt', 10]]);
   await fs.link(path.join(root, 'a/movie.mp4'), path.join(root, 'a/copy.mp4'));
   await fs.mkdir(path.join(root, 'b'));
   await fs.link(path.join(root, 'a/movie.mp4'), path.join(root, 'b/again.mp4'));
   const [js, native] = await both(root, {mode: 'full'});
-  assertSame(js, native, 'hardlinks', {unordered: true});
+  assertSame(js, native, 'hardlinks');
   assert.equal(native.hardlinks, 2);
   assert.equal(native.bytes, 1010);
   const row = native.results.find(f => f.size === 1000);
   assert.equal(row.links, 3, 'identity stamping reports the link count');
+  assert.equal(path.dirname(row.path), path.join(root, 'a'), 'the bytes belong to the folder whose path sorts first');
+  assert.equal(native.folderResults.find(f => f.path === path.join(root, 'b')), undefined, 'a folder holding only extra names has no bytes of its own');
+});
+
+// A network path goes through the SMB redirector, not the local file system driver. The administrative share of this
+// computer (\\localhost\C$) is such a path on any Windows PC that has not switched the share off; the test skips if
+// it cannot be reached. Network shares used to lose hardlink detection because the helper judged the file system by
+// drive letter, and a UNC path has none.
+test('a network path is scanned like the local one, hardlinks included', {skip}, async t => {
+  const root = await tree(t, [['a/movie.mp4', 1000], ['a/other.txt', 10], ['Docs/note.txt', 5]]);
+  await fs.link(path.join(root, 'a/movie.mp4'), path.join(root, 'a/copy.mp4'));
+  await fs.mkdir(path.join(root, 'b'));
+  await fs.link(path.join(root, 'a/movie.mp4'), path.join(root, 'b/again.mp4'));
+  const share = `\\\\localhost\\${root[0].toUpperCase()}$${root.slice(2)}`;
+  try {await fs.readdir(share);} catch {t.skip('the administrative share of this computer is not reachable'); return;}
+  const [local, remote] = [await both(root, {mode: 'full'}), await both(share, {mode: 'full'})];
+  assertSame(...remote, 'network path');
+  for (const [js, native] of [local, remote]) {
+    assert.equal(native.files, 5, 'files'); assert.equal(native.bytes, 1015, 'hardlinked bytes are counted once');
+    assert.equal(native.hardlinks, 2); assert.equal(js.hardlinks, 2);
+  }
+});
+
+// Where each name of a hardlinked file may be met first depends on scheduling, so run the same tree through both
+// engines repeatedly and compare against the rule itself: the bytes go to the name in the folder whose path sorts
+// first, and category, extension and the largest-files row follow that name.
+test('hardlink attribution follows the sort rule whatever the scan order', {skip}, async t => {
+  const folders = Array.from({length: 24}, (_, i) => `d${String.fromCharCode(97 + (i * 7) % 26)}${i}/inner${i % 3}`);
+  const kinds = [['.mp4', 'Video'], ['.zip', 'Archives'], ['.jpg', 'Images'], ['.dat', 'Other'], ['.mp3', 'Audio']];
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ds-engine-links-'));
+  t.after(() => fs.rm(root, {recursive: true, force: true}));
+  for (const f of folders) await fs.mkdir(path.join(root, f), {recursive: true});
+  const expected = {bytes: 0, ext: {}, category: {}, folder: {}, rows: new Map()};
+  const addFolder = (dir, bytes) => { for (let d = dir; d !== root; d = path.dirname(d)) expected.folder[d] = (expected.folder[d] || 0) + bytes; };
+  const lower = text => text.toLowerCase();
+  for (let i = 0; i < 90; i++) {
+    const size = 100 + i;
+    // Three names in three different folders, with different extensions, so the chosen name matters.
+    const picks = [0, 1, 2].map(k => folders[(i * 5 + k * 7 + 3) % folders.length]);
+    if (new Set(picks).size < 3) continue;
+    const names = picks.map((folder, k) => ({dir: path.join(root, folder), name: `f${i}${kinds[(i + k) % kinds.length][0]}`, kind: kinds[(i + k) % kinds.length]}));
+    await fs.writeFile(path.join(names[0].dir, names[0].name), Buffer.alloc(size, 9));
+    for (const other of names.slice(1)) await fs.link(path.join(names[0].dir, names[0].name), path.join(other.dir, other.name));
+    const canonical = [...names].sort((x, y) => (lower(x.dir) < lower(y.dir) ? -1 : lower(x.dir) > lower(y.dir) ? 1 : 0))[0];
+    expected.bytes += size; addFolder(canonical.dir, size);
+    expected.category[canonical.kind[1]] = (expected.category[canonical.kind[1]] || 0) + size;
+    expected.ext[canonical.kind[0]] = (expected.ext[canonical.kind[0]] || 0) + size;
+    expected.rows.set(path.join(canonical.dir, canonical.name), size);
+  }
+  for (let run = 0; run < 6; run++) {
+    const [js, native] = await both(root, {mode: 'full', concurrency: run % 2 ? 2 : 8});
+    assertSame(js, native, `run ${run}`);
+    for (const [label, result] of [['js', js], ['native', native]]) {
+      assert.equal(result.bytes, expected.bytes, `${label} bytes`);
+      assert.deepEqual(Object.fromEntries(result.results.map(r => [r.path, r.size])), Object.fromEntries(expected.rows), `${label} largest files are the sorted-first names`);
+      assert.deepEqual(Object.fromEntries(result.folderResults.map(f => [f.path, f.size])), Object.fromEntries(Object.entries(expected.folder).filter(([, bytes]) => bytes > 0)), `${label} folder sizes`);
+      assert.deepEqual(result.categories, expected.category, `${label} categories`);
+      for (const [ext, bytes] of Object.entries(expected.ext)) assert.equal(result.extensions.find(e => e.ext === ext).bytes, bytes, `${label} ${ext} bytes`);
+    }
+  }
+});
+
+test('two names of one file in one folder: both engines pick the one listed first', {skip}, async t => {
+  const root = await tree(t, [['x/b.dat', 300], ['y/solo.bin', 7]]);
+  await fs.link(path.join(root, 'x/b.dat'), path.join(root, 'x/a.mp4'));
+  await fs.mkdir(path.join(root, 'z'));
+  await fs.link(path.join(root, 'x/b.dat'), path.join(root, 'z/c.zip'));
+  for (let run = 0; run < 3; run++) {
+    const [js, native] = await both(root, {mode: 'full'});
+    assertSame(js, native, `same folder ${run}`);
+    assert.equal(native.bytes, 307);
+    assert.equal(native.results.filter(r => r.size === 300).length, 1);
+    assert.equal(path.dirname(native.results.find(r => r.size === 300).path), path.join(root, 'x'));
+  }
+});
+
+test('browse folder rows follow hardlink attribution in both engines', {skip}, async t => {
+  const root = await tree(t, [['m/big.bin', 500], ['n/small.txt', 3]]);
+  await fs.mkdir(path.join(root, 'a'));
+  await fs.link(path.join(root, 'm/big.bin'), path.join(root, 'a/same.bin'));
+  const [js, native] = await both(root, {mode: 'full', browse: true, minSize: 0});
+  assertSame(js, native, 'browse links');
+  assert.deepEqual(pick(native.children, ['size', 'itemType', 'files']), pick(js.children, ['size', 'itemType', 'files']));
+  assert.equal(native.children.find(c => c.path === path.join(root, 'a')).size, 500, 'the first-sorting folder carries the bytes');
+  assert.equal(native.children.find(c => c.path === path.join(root, 'm')).size, 0);
+  assert.equal(native.childCount, js.childCount);
 });
 
 test('browse mode returns direct children with files and folders, like the JS engine', {skip}, async t => {
@@ -161,6 +248,24 @@ test('retained rows carry exact string identities that pass the recycle safety c
   assert.equal(row.identity.dev, String(real.dev));
   const {validateRecycle} = require('../src/file-actions');
   await validateRecycle({...row, scope: root});
+});
+
+test('files marked offline are cloud-only: counted separately, left out of totals and flagged on their rows', {skip}, async t => {
+  // Windows lets any file carry the offline attribute, the same bit a cloud-sync placeholder has.
+  const root = await tree(t, [['local.bin', 400], ['online-only.bin', 3000], ['Docs/also-cloud.bin', 500], ['Docs/local2.bin', 50]]);
+  for (const name of ['online-only.bin', 'Docs/also-cloud.bin']) assert.equal(spawnSync('attrib', ['+O', path.join(root, name)]).status, 0);
+  const [js, native] = await both(root, {mode: 'full'});
+  assert.equal(native.files, 4);
+  assert.equal(native.cloudFiles, 2);
+  assert.equal(native.cloudBytes, 3500);
+  assert.equal(native.bytes, 450, 'only local bytes are counted');
+  assert.equal(native.bytes + native.cloudBytes, js.bytes, 'together they equal what an attribute-blind scan sees');
+  const rows = Object.fromEntries(native.results.map(r => [r.name, r]));
+  assert.equal(rows['online-only.bin'].cloud, true);
+  assert.equal(rows['also-cloud.bin'].cloud, true);
+  assert.ok(!rows['local.bin'].cloud && !rows['local2.bin'].cloud);
+  assert.equal(native.folderResults.find(f => f.name === 'Docs').size, 50, 'folder totals exclude cloud-only bytes');
+  assert.equal(js.cloudFiles, 0, 'the JavaScript scanner cannot see attributes; outside a cloud-sync folder it flags nothing');
 });
 
 test('cloud-only rows can never be recycled', async () => {

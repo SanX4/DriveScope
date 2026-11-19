@@ -41,8 +41,18 @@ jobs:
         run: |
           cargo build --release --locked
           cargo test --release --locked
+      # DRIVESCOPE_TEST_ISO mounts a small virtual disc (UDF and CDFS) to prove the native helper reads
+      # non-NTFS volumes. Safe on a throwaway runner; opt-in on a developer's desktop.
       - name: Unit tests
+        env:
+          DRIVESCOPE_TEST_ISO: 1
         run: npm test
+      # exFAT and FAT32 volumes come from a virtual disk (diskpart), which needs the runner's elevated shell
+      # (a developer's non-elevated shell skips these tests).
+      - name: exFAT and FAT32 volume tests
+        env:
+          DRIVESCOPE_TEST_VHD: 1
+        run: node --test test/volumes.test.js
 
   installer:
     name: Installer build and lifecycle (Windows)
