@@ -7,6 +7,11 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell}) {
   // Review screenshots go to a temporary folder (override with DRIVESCOPE_UI_SHOTS), never next to the app.
   const shots = process.env.DRIVESCOPE_UI_SHOTS || path.join(os.tmpdir(), 'drivescope-ui-screenshots');
   await fs.mkdir(shots, {recursive: true});
+  // The checks assume animations are on. Windows Server and remote sessions (such as CI runners) turn "Show
+  // animations" off, which makes Chromium report reduced motion and snap every spring. Pin the preference so
+  // the result does not depend on the machine; the reduced-motion checks below switch it explicitly.
+  if (!win.webContents.debugger.isAttached()) win.webContents.debugger.attach('1.3');
+  await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'no-preference'}]});
   const evaluate = script => win.webContents.executeJavaScript(script);
   const settle = async () => {await evaluate('driveMotion.finish();document.getAnimations().filter(a=>Number.isFinite(a.effect.getComputedTiming().endTime)).forEach(a=>a.finish());'); await delay(350);};
   for (let i = 0; i < 100; i++) {if (await evaluate('state.drives.length > 0')) break; await delay(250);}
@@ -88,13 +93,15 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell}) {
     assert.ok(await evaluate('Math.abs(document.querySelector(".results-chrome").getBoundingClientRect().top)<=1'),'Floating results controls remain anchored on scroll');
     await evaluate('state.results=savedVerificationResults;state.page=0;renderFiles();window.scrollTo(0,0);');
     await evaluate('view("folders");view("applications");view("files");');
-    await delay(900);
+    // A critically damped spring needs roughly 0.9 s to settle, and slower machines run fewer frames per second, so
+    // wait for the condition (up to 6 s) instead of a fixed delay.
+    for (let i=0;i<60 && await evaluate('driveMotion.active()')>0;i++) await delay(100);
     assert.equal(await evaluate('driveMotion.active()'),0,'Spring motion settles and stops scheduling frames');
     assert.ok(await evaluate('Math.abs(viewIndicator.spring.value[0]-viewIndicator.spring.target[0])<.01'));
     win.setSize(1280,1000); await settle();
     const out = path.join(shots,'DriveScope-preview.png');
     await fs.writeFile(out,(await win.webContents.capturePage()).toPNG());
-    win.webContents.debugger.attach('1.3');
+    if (!win.webContents.debugger.isAttached()) win.webContents.debugger.attach('1.3');
     await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
     await delay(100);
     assert.equal(await evaluate('reducedMotion.matches'),true);
