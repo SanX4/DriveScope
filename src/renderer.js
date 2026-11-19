@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const views = ['files', 'folders', 'applications','drivers'];
-const state = {drives: [], drive: null, mode: 'quick', view: 'files', running: false, stopping: false, cleaning: false, results: [], folderResults: [], applications: [], selected: new Set(), page: 0, stats: null, appLoading: false, appError: '', unlocated: 0, minimum: {files: '209715201', folders: '10485760', applications: '0',drivers:'0'}};
+const state = {bin: null, drives: [], drive: null, mode: 'quick', view: 'files', running: false, stopping: false, cleaning: false, results: [], folderResults: [], applications: [], selected: new Set(), page: 0, stats: null, appLoading: false, appError: '', unlocated: 0, minimum: {files: '209715201', folders: '10485760', applications: '0',drivers:'0'}};
 Object.assign(state,{scope:null,exclusions:[],operating:false,browsing:false,detail:null,trail:[],drivers:[],unlocatedDrivers:0,sorts:{files:'size',folders:'size',applications:'size',drivers:'size'}});
 const PAGE = 60;
 const inventoryView=()=>['applications','drivers'].includes(state.view);
@@ -29,7 +29,7 @@ function capacity() {if (!state.drive) return; const d = state.drive; const used
 function choose(d) {
   if (state.running || state.cleaning || state.browsing || state.operating) return;
   const changed = state.drive?.root !== d.root; state.drive = d;
-  if (changed) {state.results = []; state.folderResults = []; state.applications = [];state.drivers=[];state.unlocatedDrivers=0; state.stats = null; $('breakdown').hidden = true; state.selected.clear(); state.page = 0; state.appError = ''; state.scope=null;state.detail=null;state.trail=[]; loadSettings(d.root); $('status').textContent = 'Ready to scan ' + d.root; $('elapsed').textContent = 'Not scanned'; renderStats(); loadApplications(d.root);}
+  if (changed) {state.results = []; state.folderResults = []; state.applications = [];state.drivers=[];state.unlocatedDrivers=0; state.stats = null; state.bin = null; hideCleanupResult(); $('breakdown').hidden = true; state.selected.clear(); state.page = 0; state.appError = ''; state.scope=null;state.detail=null;state.trail=[]; loadSettings(d.root); $('status').textContent = 'Ready to scan ' + d.root; $('elapsed').textContent = 'Not scanned'; renderStats(); loadApplications(d.root);}
   capacity(); drawDrives(); renderFiles();
 }
 async function loadApplications(root) {
@@ -66,11 +66,13 @@ function configureView() {
   if(state.view==='drivers') {$('results-note').textContent=`Identified driver packages registered in Windows with a location on this drive. Estimates and shared folders may overlap. Drivers are not removed by this app.${state.unlocatedDrivers ? ' '+state.unlocatedDrivers+' packages without a drive location are excluded.' : ''}`;return;}
   $('results-note').textContent = state.view === 'files' ? `Click a file name to show it in Explorer. Modification date does not mean last used.${state.stats?.largeCount > cap ? ` Showing the largest ${cap.toLocaleString()} files.` : ''}` : state.view === 'folders' ? `Includes nested scanned contents. Parent and child folders overlap.${state.stats?.folderCount > cap ? ` Showing the largest ${cap.toLocaleString()} folders.` : ''}` : `${state.appError || 'Estimated sizes come from Windows. Full scan measures accessible install folders; shared folders may overlap.'}${state.unlocated ? ` ${state.unlocated} entries without a drive location are excluded.` : ''}`;
 }
+// A row can be ticked only if it is a file the cleanup step could accept: not cloud-only, hardlinked or protected.
+const selectable = f => f.itemType === 'file' && !driveProtection.refusalReason(f);
 function renderFiles() {
   configureView(); const list = filtered(); state.page = Math.min(state.page,Math.max(0,Math.ceil(list.length/PAGE)-1)); const slice = list.slice(state.page*PAGE,(state.page+1)*PAGE); const fragment = document.createDocumentFragment();
   for (const f of slice) {
-    const isFile=f.itemType==='file'; const isFolder=f.itemType==='folder'; const tr = document.createElement('tr'); tr.className = 'type-'+f.kind.toLowerCase().replace(/[^a-z]/g,''); tr.classList.toggle('selected-row',fileView() && state.selected.has(f.path)); const checkCell = document.createElement('td'); const check = document.createElement('input'); check.type = 'checkbox'; check.checked = state.selected.has(f.path); check.disabled = state.running || state.cleaning || state.browsing || state.operating || !fileView() || !isFile || Boolean(f.cloud); check.title = f.cloud ? 'Cloud-only: not stored on this PC, so it cannot be recycled here.' : ''; check.setAttribute('aria-label','Select '+f.name); check.onchange = () => {check.checked ? state.selected.add(f.path) : state.selected.delete(f.path); tr.classList.toggle('selected-row',check.checked); selection();}; checkCell.append(check);
-    const nameCell = document.createElement('td'); const content = document.createElement('div'); content.className = 'name-content'; const text = document.createElement('div'); const link = document.createElement('button'); link.className = 'file-link'; link.textContent = f.name; link.title = (isFolder ? 'Explore contents: ' : 'Open folder: ')+f.path; link.disabled=isFolder && (state.running || state.browsing || state.operating); link.onclick = () => isFolder ? explore(f.path) : reveal(f.path); const loc = document.createElement('span'); loc.className = 'file-path'; loc.textContent = f.path; loc.title = f.path; text.append(link,loc); if(isFile && Number.isFinite(f.modified)) {const date=document.createElement('small');date.className='modified-date';date.textContent='Modified '+new Date(f.modified).toLocaleDateString();date.title=new Date(f.modified).toLocaleString();if(f.links>1) {const flag=document.createElement('span');flag.className='link-flag';flag.textContent=f.links+' links';flag.title='This file has '+f.links+' names. Its space is counted once, and recycling one name does not free the space.';date.append(flag);}if(f.cloud) {const flag=document.createElement('span');flag.className='cloud-flag';flag.textContent='Cloud only';flag.title='Not stored on this PC. It is listed for review but not counted in on-disk totals, and it cannot be recycled here.';date.append(flag);}text.append(date);} content.append(icon(isFile ? 'file' : isFolder ? 'folder' : 'application','item-icon'),text); nameCell.append(content);
+    const isFile=f.itemType==='file'; const isFolder=f.itemType==='folder'; const tr = document.createElement('tr'); tr.className = 'type-'+f.kind.toLowerCase().replace(/[^a-z]/g,''); tr.classList.toggle('selected-row',fileView() && state.selected.has(f.path)); const checkCell = document.createElement('td'); const check = document.createElement('input'); check.type = 'checkbox'; check.checked = state.selected.has(f.path); const refusal = isFile ? driveProtection.refusalReason(f) : null; check.disabled = state.running || state.cleaning || state.browsing || state.operating || !fileView() || !isFile || Boolean(refusal); check.title = refusal || ''; check.setAttribute('aria-label','Select '+f.name); check.onchange = () => {check.checked ? state.selected.add(f.path) : state.selected.delete(f.path); tr.classList.toggle('selected-row',check.checked); selection();}; checkCell.append(check);
+    const nameCell = document.createElement('td'); const content = document.createElement('div'); content.className = 'name-content'; const text = document.createElement('div'); const link = document.createElement('button'); link.className = 'file-link'; link.textContent = f.name; link.title = (isFolder ? 'Explore contents: ' : 'Open folder: ')+f.path; link.disabled=isFolder && (state.running || state.browsing || state.operating); link.onclick = () => isFolder ? explore(f.path) : reveal(f.path); const loc = document.createElement('span'); loc.className = 'file-path'; loc.textContent = f.path; loc.title = f.path; text.append(link,loc); if(isFile && Number.isFinite(f.modified)) {const date=document.createElement('small');date.className='modified-date';date.textContent='Modified '+new Date(f.modified).toLocaleDateString();date.title=new Date(f.modified).toLocaleString();if(f.links>1) {const flag=document.createElement('span');flag.className='link-flag';flag.textContent=f.links+' links';flag.title='This file has '+f.links+' names. Its space is counted once, and recycling one name would free no space, so it cannot be recycled here.';date.append(flag);}const why=driveProtection.protectedReason(f.path);if(why) {const flag=document.createElement('span');flag.className='link-flag';flag.textContent='Protected';flag.title='Protected: '+why+'. It is listed for review but cannot be recycled here.';date.append(flag);}if(f.cloud) {const flag=document.createElement('span');flag.className='cloud-flag';flag.textContent='Cloud only';flag.title='Not stored on this PC. It is listed for review but not counted in on-disk totals, and it cannot be recycled here.';date.append(flag);}text.append(date);} content.append(icon(isFile ? 'file' : isFolder ? 'folder' : 'application','item-icon'),text); nameCell.append(content);
     const type = document.createElement('td'); type.className = 'kind-pill'; type.textContent = isFile ? f.kind : isFolder ? `${f.files.toLocaleString()} files` : f.publisher || f.kind;
     if (inventoryView() && f.version) {const version = document.createElement('small'); version.textContent = f.version; type.append(version);}
     const bytes = document.createElement('td'); bytes.className = 'file-size'; bytes.textContent = size(f.size);
@@ -86,7 +88,7 @@ function selection() {
   document.body.classList.toggle('has-selection',fileView() && chosen.length>0);
   $('selected-count').textContent = fileView() ? chosen.length ? `${chosen.length} selected · ${size(chosen.reduce((n,f) => n+f.size,0))}` : 'No files selected' : state.view === 'folders' ? 'Open a folder to review its contents' : state.view==='drivers' ? 'Driver packages are shown for review' : 'Manage installed applications in Windows';
   $('cleanup-note').textContent = fileView() ? 'Selected files are moved to Recycle Bin after confirmation.' : state.view === 'folders' ? 'Folder sizes reflect this scan’s scope. Folders are not removed by this app.' : state.view==='drivers' ? 'Driver packages cannot be recycled through DriveScope.' : 'Use the Windows uninstaller to remove an application.';
-  const slice = filtered().slice(state.page*PAGE,(state.page+1)*PAGE).filter(f=>f.itemType==='file'); const n = slice.filter(f => state.selected.has(f.path)).length; $('select-page').checked = slice.length > 0 && n === slice.length; $('select-page').indeterminate = n > 0 && n < slice.length; $('trash').disabled = state.running || state.cleaning || state.browsing || state.operating || !chosen.length || !fileView();
+  const slice = filtered().slice(state.page*PAGE,(state.page+1)*PAGE).filter(selectable); const n = slice.filter(f => state.selected.has(f.path)).length; $('select-page').checked = slice.length > 0 && n === slice.length; $('select-page').indeterminate = n > 0 && n < slice.length; $('trash').disabled = state.running || state.cleaning || state.browsing || state.operating || !chosen.length || !fileView();
 }
 function renderStats() {const s = state.stats; $('large-bytes').textContent = s ? size(s.largeBytes) : '—'; $('large-count').textContent = s ? `${s.largeCount.toLocaleString()} files > 200 MB` : 'More than 200 MB'; $('file-count').textContent = s ? s.files.toLocaleString() : '—'; $('folders').textContent = s ? `${s.folders.toLocaleString()} folders · ${size(s.bytes)}` : 'No scan yet';}
 window.driveScope.progress(data => {
@@ -97,7 +99,7 @@ window.driveScope.progress(data => {
   state.paused = Boolean(data.paused) && !data.done;
   renderStats();
   const seconds = Math.floor(data.elapsed/1000); $('elapsed').textContent = `${Math.floor(seconds/60)}m ${seconds%60}s`;
-  if (data.done) {state.running = false; state.stopping = false; state.paused = false; $('activity').hidden = true; $('status').textContent = `${data.cancelled ? 'Stopped · partial results' : 'Scan complete'} · ${data.skipped.toLocaleString()} inaccessible · ${data.links.toLocaleString()} links skipped${data.hardlinks ? ' · '+data.hardlinks.toLocaleString()+' hardlink names counted once' : ''}`; drawDrives(); renderBreakdown();}
+  if (data.done) {state.running = false; state.stopping = false; state.paused = false; $('activity').hidden = true; $('status').textContent = `${data.cancelled ? 'Stopped · partial results' : 'Scan complete'} · ${data.skipped.toLocaleString()} inaccessible · ${data.links.toLocaleString()} links skipped${data.hardlinks ? ' · '+data.hardlinks.toLocaleString()+' hardlink names counted once' : ''}`; drawDrives(); renderBreakdown(); if (!data.cancelled) refreshBin();}
   else if (state.paused) {$('status').textContent = 'Paused · '+data.current; $('status').title = data.current; $('activity').classList.add('paused');}
   else {$('activity').classList.remove('paused'); $('status').textContent = 'Scanning '+data.current; $('status').title = data.current;}
   if (data.light) {controls(); return;}
@@ -106,7 +108,7 @@ window.driveScope.progress(data => {
 function renderBreakdown() {
   const s = state.stats, box = $('breakdown');
   if (!s || !s.done || !state.drive) {box.hidden = true; return;}
-  const r = driveBreakdown.reconcile(state.drive, s);
+  const r = driveBreakdown.reconcile(state.drive, s, state.bin);
   const shares = driveBreakdown.typeShares(s.extensions, s.bytes);
   box.hidden = !shares.length && !(r && r.eligible);
   $('reconcile-block').hidden = !(r && r.eligible);
@@ -114,8 +116,9 @@ function renderBreakdown() {
     const rows = [['Used on the drive (Windows)', size(r.used), ''], ['Files found by this scan', size(r.scanned), '']];
     if (r.allocated != null) rows.push(['Space those files occupy on disk', size(r.allocated), '']);
     rows.push([r.gap >= 0 ? 'Not explained by the scan' : 'Scan is larger than Windows reports', size(Math.abs(r.gap)), 'gap']);
+    if (r.bin) rows.push(['In the Recycle Bin (Windows)', `${size(r.bin.bytes)} · ${r.bin.items.toLocaleString()} item${r.bin.items === 1 ? '' : 's'}`, '']);
     $('reconcile').replaceChildren(...rows.flatMap(([label, value, cls]) => {const dt = document.createElement('dt'); dt.textContent = label; const dd = document.createElement('dd'); dd.textContent = value; if (cls) dd.className = cls; return [dt, dd];}));
-    const reasons = [...r.reasons]; if (r.cloudFiles) reasons.push(`${r.cloudFiles.toLocaleString()} cloud-only files (${size(r.cloudBytes)}) are not stored on this PC and are not counted`);
+    const reasons = [...r.reasons]; if (r.bin) reasons.push('files in the Recycle Bin still use space until the bin is emptied in Windows'); if (r.cloudFiles) reasons.push(`${r.cloudFiles.toLocaleString()} cloud-only files (${size(r.cloudBytes)}) are not stored on this PC and are not counted`);
     $('reconcile-note').textContent = `The scan accounts for ${Math.round(r.share*100)}% of used space. The rest is usually system data (restore points, the page and hibernation files, Windows update files), files this account cannot read${r.allocated == null ? ', and the difference between file length and space allocated on disk' : ', and space rounded up to whole allocation units'}.${reasons.length ? ' This scan: '+reasons.join(', ')+'.' : ''}`;
   }
   $('types').replaceChildren(...shares.map(t => {
@@ -127,9 +130,42 @@ function renderBreakdown() {
   }));
   $('types-note').textContent = `By file extension, across every file the scan read, not only large files.${s.extensionCount > 50 ? ' The largest 50 of '+s.extensionCount.toLocaleString()+' extensions are tracked.' : ''}`;
 }
+// The Recycle Bin size shown in "Where the space went". It is a courtesy figure: if Windows cannot say, the row is just absent.
+async function refreshBin() {
+  const root = state.drive?.root, stats = state.stats;
+  if (!root || !stats?.done) return;
+  try {
+    const bin = await window.driveScope.binInfo(root);
+    if (state.drive?.root !== root || state.stats !== stats) return;
+    state.bin = bin; renderBreakdown();
+  } catch {}
+}
+function hideCleanupResult() {$('cleanup-result').hidden = true;}
+// What a cleanup did, in figures: files moved, free space and Recycle Bin size before and after, and anything left behind.
+function showCleanupResult(result) {
+  const s = result.summary || {}, moved = result.removed.length, rows = [];
+  $('cleanup-result-title').textContent = moved ? `Moved ${moved.toLocaleString()} file${moved === 1 ? '' : 's'} to the Recycle Bin` : 'Nothing was moved';
+  if (moved) rows.push(['Size moved', size(s.bytes), '']);
+  if (Number.isFinite(s.before?.free) && Number.isFinite(s.after?.free)) rows.push([`Free space on ${s.root}`, `${size(s.before.free)} → ${size(s.after.free)}`, '']);
+  if (s.before?.bin && s.after?.bin) rows.push(['Recycle Bin', `${size(s.before.bin.bytes)} → ${size(s.after.bin.bytes)} · ${s.after.bin.items.toLocaleString()} item${s.after.bin.items === 1 ? '' : 's'}`, s.binCheck === 'short' ? 'warn' : '']);
+  for (const f of result.failed.slice(0, 5)) rows.push([f.path.split('\\').pop(), f.error, 'warn']);
+  if (result.failed.length > 5) rows.push(['…', `${(result.failed.length - 5).toLocaleString()} more were not moved`, 'warn']);
+  $('cleanup-figures').replaceChildren(...rows.flatMap(([label, value, cls]) => {const dt = document.createElement('dt'); dt.textContent = label; const dd = document.createElement('dd'); dd.textContent = value; if (cls) dd.className = cls; return [dt, dd];}));
+  const notes = [];
+  if (moved) notes.push('Moving files to the Recycle Bin does not free space by itself: the space comes back when you empty the bin in Windows.');
+  if (s.binCheck === 'short') notes.push('The Recycle Bin grew by fewer items than files were moved, so some may not have gone there. Open the Recycle Bin and check.');
+  if (moved) notes.push('Scan again to refresh folder sizes.');
+  if (s.journalError) notes.push(`The cleanup log could not be written: ${s.journalError}`);
+  $('cleanup-result-note').textContent = notes.join(' ');
+  $('show-log').hidden = !s.journal;
+  $('cleanup-result').hidden = false;
+}
+$('open-bin').onclick = async () => {try {await window.driveScope.openRecycleBin();} catch(e) {notice('Could not open the Recycle Bin: ' + e.message);}};
+$('show-log').onclick = async () => {try {await window.driveScope.showCleanupLog();} catch(e) {notice(e.message);}};
+$('dismiss-result').onclick = hideCleanupResult;
 $('scan').onclick = async () => {
   if (state.running || state.browsing) {state.stopping = true; controls(); try {await window.driveScope.cancel();} catch(e) {notice(e.message); state.stopping = false; controls();} return;}
-  if (!state.drive) return; state.detail=null;state.trail=[];state.running = true; state.stopping = false; state.paused = false; state.stats = null; state.results = []; state.folderResults = []; state.selected.clear(); state.page = 0; $('breakdown').hidden = true; $('activity').classList.remove('paused'); $('activity').hidden = false; $('status').textContent = `Starting ${state.mode} scan…`; renderStats(); renderFiles(); drawDrives();
+  if (!state.drive) return; state.detail=null;state.trail=[];state.running = true; state.stopping = false; state.paused = false; state.stats = null; state.bin = null; hideCleanupResult(); state.results = []; state.folderResults = []; state.selected.clear(); state.page = 0; $('breakdown').hidden = true; $('activity').classList.remove('paused'); $('activity').hidden = false; $('status').textContent = `Starting ${state.mode} scan…`; renderStats(); renderFiles(); drawDrives();
   try {await window.driveScope.start({root:state.drive.root,scope:state.scope || state.drive.root,mode:state.mode});} catch(e) {state.running = false; $('activity').hidden = true; notice(e.message); drawDrives(); renderFiles();}
 };
 $('pause').onclick = async () => {
@@ -142,7 +178,7 @@ $('quick').onclick = () => mode('quick'); $('full').onclick = () => mode('full')
 for (const v of views) {$('view-'+v).onclick = () => view(v); $('view-'+v).onkeydown = e => {let i = views.indexOf(v); if (e.key === 'ArrowRight') i = (i+1)%views.length; else if(e.key === 'ArrowLeft') i = (i+views.length-1)%views.length; else if(e.key === 'Home') i = 0; else if(e.key === 'End') i = views.length-1; else return; e.preventDefault(); view(views[i]); $('view-'+views[i]).focus();};}
 for (const id of ['search','kind','minimum','age','sort']) $(id).addEventListener(id === 'search' ? 'input' : 'change', () => {state.page = 0; renderFiles();});
 $('previous').onclick = () => {state.page--; renderFiles();}; $('next').onclick = () => {state.page++; renderFiles();};
-$('select-page').onchange = () => {for (const f of filtered().slice(state.page*PAGE,(state.page+1)*PAGE).filter(f=>f.itemType==='file')) {$('select-page').checked ? state.selected.add(f.path) : state.selected.delete(f.path);} renderFiles();};
+$('select-page').onchange = () => {for (const f of filtered().slice(state.page*PAGE,(state.page+1)*PAGE).filter(selectable)) {$('select-page').checked ? state.selected.add(f.path) : state.selected.delete(f.path);} renderFiles();};
 $('manage-apps').onclick = async () => {try {await window.driveScope.manageApps();} catch(e) {notice(e.message);}};
 $('trash').onclick = async () => {
   state.cleaning = true; renderFiles();
@@ -154,7 +190,8 @@ $('trash').onclick = async () => {
       if (state.stats) {state.stats.largeBytes -= removedFiles.reduce((n,f)=>n+f.size,0); state.stats.largeCount -= removedFiles.length; renderStats();}
       // Recycle Bin keeps the bytes on the drive; preserve measured sizes as historical scan data.
       if (removed.size) {state.folderResults = state.folderResults.map(f => ({...f, partial:true})); state.applications = state.applications.map(a => a.sizeSource === 'Scanned folder' ? {...a,sizeSource:'Previous scan'} : a);}
-      notice(`${removed.size} files moved to Recycle Bin.`+(result.failed.length ? ` ${result.failed.length} could not be moved: ${result.failed[0].error}` : '')+' Empty Recycle Bin in Windows to reclaim space. Scan again to refresh folder sizes.');
+      showCleanupResult(result);
+      if (result.summary?.after?.bin) {state.bin = result.summary.after.bin; renderBreakdown();}
       state.drives = await window.driveScope.drives(); state.drive = state.drives.find(d=>d.root === state.drive.root) || state.drive; capacity();
     }
   } catch(e) {notice(e.message);} finally {state.cleaning = false; drawDrives(); renderFiles();}

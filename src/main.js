@@ -7,7 +7,9 @@ const {promisify} = require('node:util');
 const {Worker} = require('node:worker_threads');
 const {inventory, onDrive} = require('./applications');
 const {within, directoryIn, reportCSV} = require('./features');
-const {protectedPath,validateRecycle,createReport} = require('./file-actions');
+const {refusalReason,validateRecycle,createReport} = require('./file-actions');
+const {binInfo,checkBin} = require('./recycle-bin');
+const {openJournal} = require('./cleanup-journal');
 const {readExclusions,withExclusions} = require('./settings-store');
 const run = promisify(execFile);
 let win, active, knownDrives = [], knownFiles = new Map(), knownFolders = new Set(), appFolders = new Set(), busy = false, inventoryPromise;
@@ -165,30 +167,73 @@ ipcMain.handle('reveal', async (_, p) => {
   } else {allowed(p); await fs.access(p); shell.showItemInFolder(p);}
   return true;
 });
+const journalPath = () => path.join(app.getPath('userData'), 'cleanup-journal.jsonl');
+const humanSize = n => {if (!n) return '0 B'; const units = ['B', 'KB', 'MB', 'GB', 'TB']; const i = Math.min(4, Math.floor(Math.log(n) / Math.log(1024))); return `${(n / 1024 ** i).toFixed(i < 2 ? 0 : 1)} ${units[i]}`;};
+const oneDriveRoots = () => ['OneDrive', 'OneDriveConsumer', 'OneDriveCommercial'].map(k => process.env[k]).filter(p => typeof p === 'string' && path.isAbsolute(p));
+// Free bytes on the volume holding `root`, for the before/after figures of a cleanup (null if Windows cannot say).
+async function freeBytes(root) {try {const s = await fs.statfs(root); return Number(s.bavail) * Number(s.bsize);} catch {return null;}}
+// Electron aborts, rather than deleting permanently, when Windows will not recycle an item (the Recycle Bin is off for
+// the drive or too small for the file). Say that in plain words, and say whether the file is still where it was.
+async function recycleFailure(item, error) {
+  let left = true;
+  try {await fs.lstat(item.path);} catch (e) {if (e.code === 'ENOENT') left = false;}
+  const why = /abort/i.test(error.message) ? 'Windows would not move this file to the Recycle Bin (the bin may be turned off for this drive, or too small for the file).' : error.message;
+  return {leftInPlace: left, error: why + (left ? ' It was left where it is.' : ' It is no longer at its original path: check the Recycle Bin.')};
+}
 ipcMain.handle('trash', async (_, paths) => {
   if (active || busy) throw new Error('Wait for the scan to finish before cleaning up.');
   if (!Array.isArray(paths) || !paths.length || paths.length > 2000) throw new Error('Select files first.');
   paths = [...new Set(paths)];
   const items = paths.map(p => allowed(p));
-  if (items.some(i => i.cloud)) throw new Error('Cloud-only files are not stored on this PC and cannot be moved to the Recycle Bin here. Deselect them.');
-  // System paths can be inspected but never removed through this app.
-  if (paths.some(protectedPath)) throw new Error('Windows, application data, and drive-root files are protected. Open their folder to review them.');
+  // Cloud-only files, hardlinked names and protected places can be inspected but never removed through this app.
+  for (const item of items) {const why = refusalReason(item); if (why) throw new Error(items.length > 1 ? `${path.basename(item.path)}: ${why} Deselect it.` : why);}
   busy = true;
   try {
-    const answer = await dialog.showMessageBox(win, {type: 'warning', title: 'Move selected files to Recycle Bin?', message: `Move ${paths.length} selected file${paths.length === 1 ? '' : 's'} to Recycle Bin?`, detail: 'Only files you selected will be moved. Review them before continuing.\n\n' + paths.slice(0, 5).join('\n') + (paths.length > 5 ? '\n…' : ''), buttons: ['Cancel', 'Move to Recycle Bin'], defaultId: 0, cancelId: 0, noLink: true});
+    const totalBytes = items.reduce((n, i) => n + (Number.isFinite(i.size) ? i.size : 0), 0);
+    const inOneDrive = items.filter(i => oneDriveRoots().some(r => within(r, i.path))).length;
+    const detail = ['Only files you selected will be moved. Review them before continuing.', `Total size: ${humanSize(totalBytes)}`];
+    if (inOneDrive) detail.push(`${inOneDrive} of these ${inOneDrive === 1 ? 'is' : 'are'} in OneDrive: moving ${inOneDrive === 1 ? 'it' : 'them'} to the Recycle Bin also removes ${inOneDrive === 1 ? 'it' : 'them'} from OneDrive online.`);
+    const answer = await dialog.showMessageBox(win, {type: 'warning', title: 'Move selected files to Recycle Bin?', message: `Move ${paths.length} selected file${paths.length === 1 ? '' : 's'} to Recycle Bin?`, detail: detail.join('\n') + '\n\n' + paths.slice(0, 5).join('\n') + (paths.length > 5 ? '\n…' : ''), buttons: ['Cancel', 'Move to Recycle Bin'], defaultId: 0, cancelId: 0, noLink: true});
     if (answer.response !== 1) return {cancelled: true, removed: [], failed: []};
-    const removed = [], failed = [];
-    for (const item of items) {
-      try {
-        await validateRecycle(item);
-        await shell.trashItem(item.path); removed.push(item.path); knownFiles.delete(item.path); detailFiles.delete(item.path);
-        if(snapshot) {snapshot.results=snapshot.results.filter(f=>f.path!==item.path); snapshot.folderResults=snapshot.folderResults.map(f=>({...f,partial:true})); snapshot.applications=snapshot.applications.map(f=>({...f,sizeSource:f.sizeSource==='Scanned folder'?'Previous scan':f.sizeSource}));}
-        if(detailSnapshot) {detailSnapshot.children=detailSnapshot.children.filter(f=>f.path!==item.path).map(f=>({...f,partial:true})); detailSnapshot.cancelled=true;}
-      } catch (e) {failed.push({path: item.path, error: e.message});}
+    const root = snapshot?.drive || path.parse(items[0].path).root;
+    const before = {free: await freeBytes(root), bin: await binInfo(root)};
+    // A journal that cannot be written (a full drive is when people clean up) must not stop the cleanup; say so instead.
+    let journal = null, journalError = '';
+    try {journal = await openJournal(journalPath()); await journal.write({type: 'batch-start', count: items.length, bytes: totalBytes, root}, true);} catch (e) {journal = null; journalError = e.message;}
+    const note = async entry => {if (journal) try {await journal.write(entry);} catch {}};
+    const removed = [], failed = []; let removedBytes = 0;
+    try {
+      for (const item of items) {
+        const record = {type: 'file', path: item.path, size: item.size, identity: item.identity};
+        try {
+          await validateRecycle(item);
+        } catch (e) {failed.push({path: item.path, error: e.message, leftInPlace: true}); await note({...record, result: 'refused', error: e.message}); continue;
+        }
+        try {
+          await shell.trashItem(item.path);
+        } catch (e) {const f = await recycleFailure(item, e); failed.push({path: item.path, ...f}); await note({...record, result: 'failed', error: e.message, leftInPlace: f.leftInPlace}); continue;}
+        // Moved. What follows only updates this session's copy of the scan and must never turn a move into a failure.
+        removed.push(item.path); removedBytes += Number.isFinite(item.size) ? item.size : 0; await note({...record, result: 'moved'});
+        try {
+          knownFiles.delete(item.path); detailFiles.delete(item.path);
+          if(snapshot) {snapshot.results=snapshot.results.filter(f=>f.path!==item.path); snapshot.folderResults=snapshot.folderResults.map(f=>({...f,partial:true})); snapshot.applications=snapshot.applications.map(f=>({...f,sizeSource:f.sizeSource==='Scanned folder'?'Previous scan':f.sizeSource}));}
+          if(detailSnapshot) {detailSnapshot.children=detailSnapshot.children.filter(f=>f.path!==item.path).map(f=>({...f,partial:true})); detailSnapshot.cancelled=true;}
+        } catch {}
+      }
+    } finally {
+      await note({type: 'batch-end', moved: removed.length, failed: failed.length});
+      if (journal) try {await journal.write({type: 'closed'}, true);} catch {} finally {await journal.close().catch(() => {});}
     }
-    return {removed, failed};
+    const after = {free: await freeBytes(root), bin: await binInfo(root)};
+    // The Recycle Bin must have grown by what was moved; if not, Windows may not have kept those files.
+    const binCheck = checkBin(before.bin, after.bin, removed.length);
+    return {removed, failed, summary: {root, bytes: removedBytes, before, after, binCheck, journal: journal ? journalPath() : null, journalError}};
   } finally {busy = false;}
 });
+ipcMain.handle('bin-info', (_, root) => {available(root); return binInfo(root);});
+// Fixed targets only: no path or URL comes from the interface.
+ipcMain.handle('open-recycle-bin', () => {run('explorer.exe', ['shell:RecycleBinFolder'], {windowsHide: false}).catch(() => {}); return true;});
+ipcMain.handle('show-cleanup-log', async () => {try {await fs.access(journalPath());} catch {throw new Error('No cleanup log has been written yet.');} shell.showItemInFolder(journalPath()); return true;});
 app.whenReady().then(async () => {
   if(!primaryInstance) return;
   nativeTheme.themeSource = 'dark';
