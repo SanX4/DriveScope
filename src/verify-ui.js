@@ -4,6 +4,9 @@ const os = require('node:os');
 const assert = require('node:assert/strict');
 const delay = ms => new Promise(resolve => setTimeout(resolve,ms));
 async function verifyUI(win, app, {addTestDrive, dialog, shell}) {
+  // Review screenshots go to a temporary folder (override with DRIVESCOPE_UI_SHOTS), never next to the app.
+  const shots = process.env.DRIVESCOPE_UI_SHOTS || path.join(os.tmpdir(), 'drivescope-ui-screenshots');
+  await fs.mkdir(shots, {recursive: true});
   const evaluate = script => win.webContents.executeJavaScript(script);
   const settle = async () => {await evaluate('driveMotion.finish();document.getAnimations().filter(a=>Number.isFinite(a.effect.getComputedTiming().endTime)).forEach(a=>a.finish());'); await delay(350);};
   for (let i = 0; i < 100; i++) {if (await evaluate('state.drives.length > 0')) break; await delay(250);}
@@ -54,7 +57,7 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell}) {
     assert.equal(await evaluate('document.getElementById("trash").hidden'),true);
     assert.equal(await evaluate('document.getElementById("kind").hidden'),true);
     await settle();
-    await fs.writeFile(path.join(app.getAppPath(),'..','DriveScope-folders.png'),(await win.webContents.capturePage()).toPNG());
+    await fs.writeFile(path.join(shots,'DriveScope-folders.png'),(await win.webContents.capturePage()).toPNG());
     await evaluate('document.getElementById("view-folders").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true}));');
     assert.equal(await evaluate('state.view'),'applications');
     assert.equal(await evaluate('document.activeElement.id'),'view-applications');
@@ -65,7 +68,7 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell}) {
     await evaluate('view("applications");');
     assert.equal(await evaluate('document.getElementById("manage-apps").hidden'),false);
     await settle();
-    await fs.writeFile(path.join(app.getAppPath(),'..','DriveScope-applications.png'),(await win.webContents.capturePage()).toPNG());
+    await fs.writeFile(path.join(shots,'DriveScope-applications.png'),(await win.webContents.capturePage()).toPNG());
     await evaluate('document.getElementById("view-files").click();document.querySelector("#files input").click();');
     // Running state locks drive switches, selections and cleanup while Stop remains available.
     await evaluate('state.running=true;controls();drawDrives();renderFiles();');
@@ -89,7 +92,7 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell}) {
     assert.equal(await evaluate('driveMotion.active()'),0,'Spring motion settles and stops scheduling frames');
     assert.ok(await evaluate('Math.abs(viewIndicator.spring.value[0]-viewIndicator.spring.target[0])<.01'));
     win.setSize(1280,1000); await settle();
-    const out = path.join(app.getAppPath(),'..','DriveScope-preview.png');
+    const out = path.join(shots,'DriveScope-preview.png');
     await fs.writeFile(out,(await win.webContents.capturePage()).toPNG());
     win.webContents.debugger.attach('1.3');
     await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
@@ -117,7 +120,7 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell}) {
     }
     await evaluate('document.querySelector("#files input").click();');
     assert.equal(await evaluate('document.documentElement.scrollWidth <= window.innerWidth'),true,'Narrow selection bar fits');
-    await fs.writeFile(path.join(app.getAppPath(),'..','DriveScope-narrow.png'),(await win.webContents.capturePage()).toPNG());
+    await fs.writeFile(path.join(shots,'DriveScope-narrow.png'),(await win.webContents.capturePage()).toPNG());
     win.webContents.sendInputEvent({type:'keyDown',keyCode:'=',modifiers:['control']});
     await delay(100);
     assert.ok(win.webContents.getZoomFactor()>1,'Keyboard shortcut increases interface scale');
@@ -132,7 +135,7 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell}) {
     }
     await evaluate('view("files");document.querySelector("#files input").click();'); await settle();
     assert.equal(await evaluate('document.documentElement.scrollWidth <= window.innerWidth'),true,'200 percent zoom selection actions');
-    await fs.writeFile(path.join(app.getAppPath(),'..','DriveScope-zoom.png'),(await win.webContents.capturePage()).toPNG());
+    await fs.writeFile(path.join(shots,'DriveScope-zoom.png'),(await win.webContents.capturePage()).toPNG());
     win.webContents.setZoomFactor(1);
     win.setSize(1280,1000);
     const waitFor = async condition => {for(let i=0;i<150;i++) {if(await evaluate(condition)) return;await delay(50);} assert.fail('Timed out: '+condition);};
@@ -202,7 +205,7 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell}) {
       await evaluate('document.getElementById("search").value="";renderFiles();');
       assert.equal(await evaluate('document.querySelector("#files input").disabled'),false,'Drill-down files can be selected');
       assert.equal(await evaluate('state.trail.length'),2);
-      await evaluate('document.getElementById("dismiss-notice").click();');await settle();await fs.writeFile(path.join(app.getAppPath(),'..','DriveScope-drilldown.png'),(await win.webContents.capturePage()).toPNG());
+      await evaluate('document.getElementById("dismiss-notice").click();');await settle();await fs.writeFile(path.join(shots,'DriveScope-drilldown.png'),(await win.webContents.capturePage()).toPNG());
       const contentsPath=path.join(root,'contents-report.csv');dialog.showSaveDialog=async()=>({canceled:false,filePath:contentsPath});
       await evaluate('document.getElementById("export").click();');await waitFor('!state.operating');
       assert.ok((await fs.readFile(contentsPath,'utf8')).includes('small-notes.txt'),'Contents export uses actual child rows');
@@ -213,7 +216,7 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell}) {
       await evaluate('document.getElementById("browse-scope").click();document.getElementById("scan").click();');await waitFor('!state.browsing && !!state.detail');
       assert.equal(await evaluate('state.detail.cancelled'),true,'Folder scans can be stopped');
       await evaluate(`(async()=>{await explore(${JSON.stringify(downloads)});document.getElementById('scan-settings').open=true;document.getElementById('dismiss-notice').click();})()`);
-      await settle();await fs.writeFile(path.join(app.getAppPath(),'..','DriveScope-features.png'),(await win.webContents.capturePage()).toPNG());
+      await settle();await fs.writeFile(path.join(shots,'DriveScope-features.png'),(await win.webContents.capturePage()).toPNG());
       win.setSize(780,760);await settle();
       assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth'),'New settings and details fit narrow windows');
       win.webContents.setZoomFactor(2);await settle();
