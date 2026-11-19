@@ -27,11 +27,16 @@
   <section class="scan-panel" aria-label="Scan settings">
     <div class="scan-options" role="group" aria-label="Scan mode"><span id="mode-indicator" class="segment-indicator" aria-hidden="true"></span><button class="mode selected" id="quick" aria-pressed="true">Quick scan</button><button class="mode" id="full" aria-pressed="false">Full scan</button></div>
     <p id="mode-note">Personal folders and drive root</p>
+    <button id="pause" class="secondary pause-button" hidden aria-pressed="false">Pause</button>
     <button id="scan" class="primary" disabled>Scan drive</button>
   </section>
   <div class="scan-status"><span id="status" role="status" aria-live="polite">Choose a drive, then start a scan.</span><span id="elapsed">Not scanned</span></div>
   <div id="activity" class="activity" hidden><div></div></div>
   <details class="scan-scope" id="scan-settings"><summary>Scan scope & exclusions</summary><div class="scope-content"><div class="scope-row"><div><span class="eyebrow">Scan location</span><p id="scope-path">Entire selected drive</p></div><button id="choose-folder" class="small-button">Choose folder</button><button id="reset-scope" class="small-button" hidden>Entire drive</button></div><p class="muted">Quick scan checks the chosen folder’s direct files and standard personal folders. Full scan includes its accessible subfolders.</p><div class="scope-row"><span>Excluded folders <small id="exclusion-count">0</small></span><button id="add-exclusion" class="small-button">Add exclusion</button></div><ul id="exclusion-list" class="exclusion-list"></ul><p class="muted">Exclusions are saved on this computer for each drive. Changes apply to the next scan.</p></div></details>
+  </section>
+  <section id="breakdown" class="breakdown" aria-label="Where the space went" hidden>
+    <div id="reconcile-block"><h2>Where the space went</h2><dl id="reconcile"></dl><p id="reconcile-note" class="muted"></p></div>
+    <div><h2>File types</h2><ol id="types" class="types"></ol><p id="types-note" class="muted"></p></div>
   </section>
   <section class="results-panel" aria-label="Storage results">
     <div class="results-chrome">
@@ -60,5 +65,5 @@
   <p class="scan-details">Scans one drive at a time. Inaccessible items and links are skipped.</p>
   <div id="notice" role="alert" hidden><span id="notice-text"></span><button id="dismiss-notice" aria-label="Dismiss notification">×</button></div>
 </main>
-<script src="motion.js"></script><script src="filters.js"></script><script src="renderer.js"></script>
+<script src="motion.js"></script><script src="filters.js"></script><script src="breakdown.js"></script><script src="renderer.js"></script>
 </body></html>
