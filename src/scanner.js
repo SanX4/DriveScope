@@ -37,15 +37,35 @@ class LargestFiles {
     }
   }
   sorted() { return [...this.heap].sort((a, b) => b.size - a.size || a.path.localeCompare(b.path)); }
+  removeWhere(doomed) {
+    const kept = this.heap.filter(item => !doomed(item));
+    this.heap = [];
+    for (const item of kept) this.add(item);
+  }
 }
+// A hardlinked file is counted once, at the name in the folder whose path sorts first (case-insensitive, then
+// exact, by UTF-16 code units, like the native engine); inside one folder, at the name the listing shows first.
+const folderOrder = (a, b) => {
+  const la = a.toLowerCase(), lb = b.toLowerCase();
+  return la < lb ? -1 : la > lb ? 1 : a < b ? -1 : a > b ? 1 : 0;
+};
+const comesFirst = (x, y) => (folderOrder(x.node.dir, y.node.dir) || x.index - y.index) < 0;
 async function scan({root, mode, home, exclusions = [], browse = false, applications = [], minSize = 200 * 1024 ** 2 + 1, folderMinSize = 10 * 1024 ** 2, concurrency = 8, progressInterval = 700, fullInterval = progressInterval === 0 ? 0 : 3000, quickRoots = [], engineNote = '', onProgress = () => {}, cancelled = () => false, paused = () => false, metadataFS = metadata}) {
   const fs = Object.freeze({readdir:metadataFS.readdir,lstat:metadataFS.lstat,realpath:metadataFS.realpath});
   root = path.resolve(root);
   if (!['quick', 'full'].includes(mode)) throw new Error('Unknown scan mode');
   const largest = new LargestFiles();
-  const largestFolders = new LargestFiles();
-  const children = new LargestFiles();
-  let childCount = 0;
+  let largestFolders = new LargestFiles();
+  // Browse mode: direct children of the root. Files and folders are kept apart so the folder rows can be rebuilt
+  // after hardlink attribution; they are merged when the result is sent.
+  const childFiles = new LargestFiles();
+  let childFolders = new LargestFiles();
+  let childFileCount = 0, childFolderCount = 0;
+  const mergedChildren = () => {
+    const merged = new LargestFiles();
+    for (const item of [...childFiles.sorted(), ...childFolders.sorted()]) merged.add(item);
+    return merged.sorted();
+  };
   const normalize = p => process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p);
   const exclusionKeys = exclusions.map(normalize);
   const excluded = p => {
@@ -54,22 +74,28 @@ async function scan({root, mode, home, exclusions = [], browse = false, applicat
     return exclusionKeys.some(e => key === e || key.startsWith(e.endsWith(path.sep) ? e : e + path.sep));
   };
   const pending = new Map();
+  // Every folder node is kept so folder sizes can be corrected once hardlink attribution is settled.
+  const allNodes = [];
   const measuredApps = new Map();
   const appPaths = new Set(applications.filter(a => a.path).map(a => path.resolve(a.path).toLowerCase()));
   let folderCount = 0;
   const enqueue = (dir, shallow, parent = null) => {
     const node = {dir, parent, size: 0, files: 0, waiting: 0, scanned: false, incomplete: shallow, shallow};
     pending.set(dir, node);
+    allNodes.push(node);
     if (parent) parent.waiting++;
     return {dir, shallow, node};
   };
-  const finish = node => {
-    if (!pending.has(node.dir) || !node.scanned || node.waiting) return;
+  const record = node => {
     const folder = {path: node.dir, name: path.basename(node.dir), size: node.size, files: node.files, kind: 'Folder', partial: node.incomplete, itemType: 'folder'};
-    if (browse && node.parent?.dir === root) {children.add(folder); childCount++;}
+    if (browse && node.parent?.dir === root) {childFolders.add(folder); childFolderCount++;}
     if (node.dir !== root && node.size >= folderMinSize) {largestFolders.add(folder); folderCount++;}
     const k = path.resolve(node.dir).toLowerCase();
     if (appPaths.has(k)) measuredApps.set(k, folder);
+  };
+  const finish = node => {
+    if (!pending.has(node.dir) || !node.scanned || node.waiting) return;
+    record(node);
     pending.delete(node.dir);
     if (node.parent) {
       node.parent.size += node.size; node.parent.files += node.files;
@@ -81,13 +107,40 @@ async function scan({root, mode, home, exclusions = [], browse = false, applicat
   let actualRoot;
   try {actualRoot = await fs.realpath(root);} catch {}
   const category = {};
-  const linkSeen = new Set();
+  // File identity -> {first, best}: the name that carries the bytes while the scan runs, and the name that
+  // should carry them (see `comesFirst`). They are the same unless a later-met name sorts ahead.
+  const linkSeen = new Map();
   const extensions = new Map();
   const addExtension = (ext, bytes) => {
     let key = ext || '(none)';
     if (!extensions.has(key) && extensions.size >= EXTENSION_CAP) key = '(other)';
     const entry = extensions.get(key) || {bytes: 0, count: 0};
     entry.bytes += bytes; entry.count++; extensions.set(key, entry);
+    return key;
+  };
+  // Moves each hardlinked file's bytes to the name that sorts first, so results do not depend on the order in
+  // which the asynchronous walk met the names. Runs once, after the walk, and rebuilds the folder rows.
+  const resolveLinks = () => {
+    const doomed = new Set(), added = [];
+    let moved = false;
+    for (const {first, best} of linkSeen.values()) {
+      if (best === first) continue;
+      moved = true;
+      const before = first.size, after = best.size;
+      for (let n = first.node; n; n = n.parent) n.size -= before;
+      for (let n = best.node; n; n = n.parent) n.size += after;
+      stats.bytes += after - before; stats.hardlinkBytes += before - after;
+      category[first.kind] -= before; category[best.kind] += after;
+      extensions.get(first.ext).bytes -= before; extensions.get(best.ext).bytes += after;
+      if (before >= minSize) {stats.largeCount--; stats.largeBytes -= before; doomed.add(first.file);}
+      if (after >= minSize) {stats.largeCount++; stats.largeBytes += after; added.push(best.file);}
+    }
+    if (!moved) return;
+    largest.removeWhere(file => doomed.has(file));
+    for (const file of added) largest.add(file);
+    largestFolders = new LargestFiles(); childFolders = new LargestFiles();
+    folderCount = 0; childFolderCount = 0; measuredApps.clear();
+    for (const node of allNodes) record(node);
   };
   const topExtensions = () => [...extensions].sort((a, b) => b[1].bytes - a[1].bytes || a[0].localeCompare(b[0])).slice(0, 50).map(([ext, v]) => ({ext, bytes: v.bytes, count: v.count}));
   // Pausing keeps the scan's place; time spent paused is not counted as elapsed scan time.
@@ -135,7 +188,8 @@ async function scan({root, mode, home, exclusions = [], browse = false, applicat
     if (!final && !force && now - lastFull < fullInterval) {onProgress({...base, light: true}); return;}
     lastFull = now;
     const apps = mergeApplications(applications, measuredApps);
-    onProgress({...base, categories: {...category}, results: largest.sorted(), folderResults: largestFolders.sorted(), folderCount, applications: apps.filter(a=>!a.isDriver), drivers:apps.filter(a=>a.isDriver), ...(final ? {extensions: topExtensions(), extensionCount: extensions.size} : {}), ...(browse && final ? {children: children.sorted(), childCount} : {})});
+    const categories = Object.fromEntries(Object.entries(category).filter(([, bytes]) => bytes > 0));
+    onProgress({...base, categories, results: largest.sorted(), folderResults: largestFolders.sorted(), folderCount, applications: apps.filter(a=>!a.isDriver), drivers:apps.filter(a=>a.isDriver), ...(final ? {extensions: topExtensions(), extensionCount: extensions.size} : {}), ...(browse && final ? {children: mergedChildren(), childCount: childFileCount + childFolderCount} : {})});
   };
   // One coordinator and bounded batches prevent idle-worker races and disk overload.
   while (queue.length && !cancelled()) {
@@ -155,32 +209,41 @@ async function scan({root, mode, home, exclusions = [], browse = false, applicat
         for (let offset = 0; offset < entries.length && !cancelled(); offset += concurrency) {
           await waitWhilePaused();
           if (cancelled()) break;
-          await Promise.all(entries.slice(offset, offset + concurrency).map(async entry => {
+          await Promise.all(entries.slice(offset, offset + concurrency).map(async (entry, position) => {
             if (cancelled()) return;
             const p = path.join(dir, entry.name);
             if (excluded(p)) {stats.excluded++; node.incomplete = true; return;}
+            // On Windows Node also lists cloud-sync folders (OneDrive, Phone Link) as links, because they carry a
+            // reparse tag. This scanner cannot read file attributes, so it could not tell their online-only files
+            // from local ones: reading them would add every cloud file's size to the totals and offer those files
+            // for the Recycle Bin. It skips them, as it skips real links; the native engine reads them properly.
             if (entry.isSymbolicLink()) {stats.links++; node.incomplete = true; return;}
             if (entry.isDirectory()) {if (!shallow) queue.push(enqueue(p, false, node)); return;}
             if (!entry.isFile()) return;
             try {
               const s = exact(await fs.lstat(p, {bigint: true}));
               if (!s.isFile() || s.isSymbolicLink()) {stats.links++; return;}
-              // A hardlinked file has several names but occupies space once: count its bytes at the first name.
+              // A hardlinked file has several names but occupies space once. The bytes sit at the first name met
+              // while the scan runs; resolveLinks() moves them to the name that sorts first when the walk is done.
               let counted = s.size, repeated = false;
-              if (s.nlink > 1) {
-                const key = s.dev + ':' + s.ino;
-                if (linkSeen.has(key)) {repeated = true; counted = 0; stats.hardlinks++; stats.hardlinkBytes += s.size;}
-                else if (linkSeen.size < LINK_CAP) linkSeen.add(key);
-                else stats.hardlinksUnchecked = true;
-              }
+              const key = s.nlink > 1 ? s.dev + ':' + s.ino : null;
+              const claim = key && linkSeen.get(key);
+              const track = key && !claim && linkSeen.size < LINK_CAP;
+              if (claim) {repeated = true; counted = 0; stats.hardlinks++; stats.hardlinkBytes += s.size;}
+              else if (key && !track) stats.hardlinksUnchecked = true;
               stats.files++; stats.bytes += counted;
               node.size += counted; node.files++;
               const ext = path.extname(entry.name).toLowerCase();
               const kind = /\.(mp4|mkv|mov|avi|webm|m4v)$/.test(ext) ? 'Video' : /\.(zip|rar|7z|tar|gz|iso)$/.test(ext) ? 'Archives' : /\.(jpg|jpeg|png|webp|gif|heic|raw|psd)$/.test(ext) ? 'Images' : /\.(mp3|wav|flac|aac|m4a)$/.test(ext) ? 'Audio' : 'Other';
               category[kind] = (category[kind] || 0) + counted;
-              addExtension(ext, counted);
+              const bucket = addExtension(ext, counted);
               const file = {path: p, name: entry.name, size: s.size, modified: s.mtimeMs, kind, itemType: 'file',scope:root,identity:{dev:s.dev,ino:s.ino,birthtime:s.birthtimeMs},...(s.nlink > 1 ? {links: s.nlink} : {})};
-              if (browse && dir === root) {children.add(file); childCount++;}
+              if (key && (claim || track)) {
+                const sighting = {node, index: offset + position, size: s.size, kind, ext: bucket, file};
+                if (track) linkSeen.set(key, {first: sighting, best: sighting});
+                else if (comesFirst(sighting, claim.best)) claim.best = sighting;
+              }
+              if (browse && dir === root) {childFiles.add(file); childFileCount++;}
               if (s.size >= minSize && !repeated) {
                 stats.largeCount++; stats.largeBytes += s.size;
                 largest.add(file);
@@ -198,6 +261,7 @@ async function scan({root, mode, home, exclusions = [], browse = false, applicat
   }
   // Fold unfinished branches upward on cancellation; ancestors are explicitly partial.
   for (const node of [...pending.values()].reverse()) {node.incomplete = true; node.scanned = true; finish(node);}
+  if (!cancelled()) resolveLinks();
   emit(true);
   return {...stats, results: largest.sorted(), folderResults: largestFolders.sorted(), folderCount, categories: category, extensions: topExtensions()};
 }

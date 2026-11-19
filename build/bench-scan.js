@@ -1,19 +1,50 @@
 'use strict';
-// Compares the JavaScript scanner with the native helper.
-//   node build/bench-scan.js                       generate a tree in the temp folder (default 300000 files, 30000 folders)
+// Compares the JavaScript scanner with the native helper, in separate processes so peak memory can be measured.
+//   node build/bench-scan.js                               generate a tree in the temp folder (300000 files, 30000 folders)
 //   node build/bench-scan.js --files 100000 --dirs 10000
-//   node build/bench-scan.js --root D:\Some\Folder  scan an existing folder (read-only); nothing is generated
-// Numbers are warm-cache: each engine is run once to warm, then timed. Real-world cold scans are slower for both.
+//   node build/bench-scan.js --root D:\Some\Folder          scan an existing folder or drive (read-only); nothing is generated
+//   node build/bench-scan.js --order native,js,native,js    run order (default). The first run of a tree is the cold-cache one.
+// Peak memory: the JavaScript scan runs inside its own process (peak resident set, as reported by Node). The native
+// helper is a child of that process, so its working set is sampled with tasklist every ~100 ms (a close estimate).
+// A tree you generate here is warm in the OS cache; scan a real drive that has not been read recently to see cold timing.
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
-const {scan} = require('../src/scanner');
-const {scanNative, nativeAvailable} = require('../src/native-engine');
+const {spawn, execFile} = require('node:child_process');
 const nativePath = path.resolve(__dirname, '../native/drivescope-scan/target/release/drivescope-scan.exe');
 const arg = (name, fallback) => {const i = process.argv.indexOf('--' + name); return i > 0 ? process.argv[i + 1] : fallback;};
-const files = Number(arg('files', 300000)), dirs = Number(arg('dirs', 30000)), given = arg('root', '');
 
-async function generate() {
+async function child(engine, root) {
+  const {scan} = require('../src/scanner');
+  const {scanNative} = require('../src/native-engine');
+  const options = {root, mode: 'full', minSize: 1, folderMinSize: 1};
+  const started = process.hrtime.bigint();
+  const result = engine === 'js' ? await scan(options) : await scanNative({...options, nativePath});
+  const ms = Number(process.hrtime.bigint() - started) / 1e6;
+  console.log(JSON.stringify({engine, ms, files: result.files, folders: result.folders, bytes: result.bytes, skipped: result.skipped, hardlinks: result.hardlinks, nodeMaxRssMB: process.resourceUsage().maxRSS / 1024}));
+}
+
+const workingSetMB = () => new Promise(resolve => execFile('tasklist', ['/FI', 'IMAGENAME eq drivescope-scan.exe', '/FO', 'CSV', '/NH'], {windowsHide: true}, (error, out) => {
+  const match = !error && /"([\d.,\u00a0 ]+) K"/.exec(out || '');
+  resolve(match ? Number(match[1].replace(/\D/g, '')) / 1024 : 0);
+}));
+
+function run(engine, root) {
+  return new Promise((resolve, reject) => {
+    const proc = spawn(process.execPath, [__filename, '--child', engine, '--root', root], {stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true});
+    let out = '', peak = 0, alive = true;
+    proc.stdout.on('data', chunk => {out += chunk;});
+    (async () => {while (alive) {peak = Math.max(peak, await workingSetMB()); await new Promise(r => setTimeout(r, 60));}})();
+    proc.on('error', reject);
+    proc.on('close', code => {
+      alive = false;
+      try {const result = JSON.parse(out.trim().split('\n').pop()); resolve({...result, helperPeakMB: peak});}
+      catch {reject(new Error(`${engine} run failed (exit ${code}): ${out}`));}
+    });
+  });
+}
+
+async function generate(files, dirs) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ds-bench-'));
   console.log(`Generating ${files.toLocaleString()} files in ${dirs.toLocaleString()} folders under ${root} ...`);
   const started = Date.now(), made = [];
@@ -29,23 +60,28 @@ async function generate() {
   console.log(`Generated in ${((Date.now() - started) / 1000).toFixed(1)} s`);
   return root;
 }
-const time = async (label, run) => {
-  const t0 = process.hrtime.bigint(), start = process.memoryUsage().rss;
-  const result = await run();
-  const ms = Number(process.hrtime.bigint() - t0) / 1e6;
-  console.log(`${label.padEnd(16)} ${(ms / 1000).toFixed(2).padStart(7)} s   ${Math.round(result.files / (ms / 1000)).toLocaleString().padStart(10)} files/s   (${result.files.toLocaleString()} files, ${result.folders.toLocaleString()} folders, ${result.bytes.toLocaleString()} bytes)`);
-  return {ms, result};
-};
+
 (async () => {
-  if (!await nativeAvailable(nativePath)) throw new Error('Build the helper first: cd native/drivescope-scan; cargo build --release');
-  const root = given ? path.resolve(given) : await generate();
+  if (arg('child')) return child(arg('child'), arg('root'));
+  const {nativeAvailable} = require('../src/native-engine');
+  if (!await nativeAvailable(nativePath)) throw new Error('Build the helper first: cargo build --release --manifest-path native/drivescope-scan/Cargo.toml');
+  const given = arg('root', '');
+  const root = given ? path.resolve(given) : await generate(Number(arg('files', 300000)), Number(arg('dirs', 30000)));
+  const order = arg('order', 'native,js,native,js').split(',');
+  const rows = [];
   try {
-    const options = {root, mode: 'full', minSize: 1, folderMinSize: 1};
-    await scan({...options}); await scanNative({...options, nativePath});
-    const js = await time('JavaScript', () => scan({...options}));
-    const native = await time('Native helper', () => scanNative({...options, nativePath}));
-    console.log(`\nSpeed-up: ${(js.ms / native.ms).toFixed(2)}x`);
-    for (const key of ['files', 'folders', 'bytes']) if (js.result[key] !== native.result[key]) console.log(`WARNING: ${key} differs (JS ${js.result[key]} vs native ${native.result[key]}); fine only if the tree changed while scanning.`);
+    console.log(`\nScanning ${root}\n`);
+    console.log('run  engine  time      files/s     files       folders   peak memory');
+    for (const [i, engine] of order.entries()) {
+      const r = await run(engine, root);
+      rows.push(r);
+      const memory = engine === 'js' ? `${r.nodeMaxRssMB.toFixed(0)} MB (process)` : `${r.helperPeakMB.toFixed(0)} MB (helper) + ${r.nodeMaxRssMB.toFixed(0)} MB (node)`;
+      console.log(`${String(i + 1).padEnd(4)} ${engine.padEnd(7)} ${(r.ms / 1000).toFixed(2).padStart(6)} s ${Math.round(r.files / (r.ms / 1000)).toLocaleString().padStart(10)} ${r.files.toLocaleString().padStart(11)} ${r.folders.toLocaleString().padStart(11)}   ${memory}`);
+    }
+    const best = engine => Math.min(...rows.filter(r => r.engine === engine).map(r => r.ms));
+    if (rows.some(r => r.engine === 'js') && rows.some(r => r.engine === 'native')) console.log(`\nBest-of speed-up: ${(best('js') / best('native')).toFixed(2)}x   (first run is the coldest)`);
+    const reference = rows[0];
+    for (const r of rows) for (const key of ['files', 'folders', 'bytes']) if (r[key] !== reference[key]) console.log(`NOTE: ${key} differs between runs (${reference[key]} vs ${r[key]} for ${r.engine}); expected only if files changed during the benchmark.`);
   } finally {
     if (!given) await fs.rm(root, {recursive: true, force: true});
   }

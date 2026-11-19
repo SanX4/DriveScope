@@ -41,7 +41,11 @@ jobs:
         run: |
           cargo build --release --locked
           cargo test --release --locked
+      # DRIVESCOPE_TEST_ISO mounts a small virtual disc (UDF and CDFS) to prove the native helper reads
+      # non-NTFS volumes. Safe on a throwaway runner; opt-in on a developer's desktop.
       - name: Unit tests
+        env:
+          DRIVESCOPE_TEST_ISO: 1
         run: npm test
 
   installer:

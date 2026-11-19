@@ -12,8 +12,9 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 const LIMIT: usize = 2000;
-/// Distinct file IDs remembered to count hardlinks once; past this, names are counted normally.
-const ID_CAP: usize = 6_000_000;
+/// Distinct file IDs remembered to count hardlinks once; past this, names are counted normally. Each one, with
+/// the folder nodes the scan keeps for it, costs roughly 100 bytes, so this bounds the helper near 400 MB.
+const ID_CAP: usize = 4_000_000;
 const EXTENSION_CAP: usize = 5000;
 const SHARDS: usize = 64;
 const LIGHT_MS: u128 = 700;
@@ -114,6 +115,10 @@ impl<T: Clone> TopN<T> {
         rows.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.path.cmp(&b.path)));
         rows.into_iter().map(|r| r.item.clone()).collect()
     }
+    fn remove_where(&mut self, doomed: impl Fn(&T) -> bool) {
+        let kept: Vec<Reverse<Ranked<T>>> = std::mem::take(&mut self.heap).into_iter().filter(|r| !doomed(&r.0.item)).collect();
+        self.heap = BinaryHeap::from(kept);
+    }
 }
 
 #[derive(Clone)]
@@ -125,6 +130,8 @@ struct FileRow {
     kind: &'static str,
     cloud: bool,
     allocated: u64,
+    /// File ID (0 when file IDs are not tracked): lets a hardlinked file's row move to the name that should carry it.
+    id: u128,
 }
 impl FileRow {
     fn json(&self, scope: &str) -> Value {
@@ -164,7 +171,33 @@ impl Hasher for IdHasher {
         }
     }
 }
-type IdSet = HashSet<u128, BuildHasherDefault<IdHasher>>;
+type IdMap<V> = HashMap<u128, V, BuildHasherDefault<IdHasher>>;
+
+/// One name of a hardlinked file, kept when it should carry the file's bytes instead of the name met first.
+struct Sighting {
+    node: Arc<Node>,
+    name: String,
+    size: u64,
+    allocated: u64,
+    modified_ms: i64,
+}
+
+/// A file with several names is counted once. The bytes go to the name in the folder whose path sorts first
+/// (see `path_cmp`; inside one folder, the name listed first), whichever name a worker happens to meet first.
+/// Workers attribute the bytes to the first name met, which keeps the live counters moving; `better` records
+/// every later name that sorts ahead, and `resolve_hardlinks` moves the bytes once the scan is complete.
+#[derive(Default)]
+struct IdShard {
+    /// File ID -> the folder currently carrying the bytes, and the size counted there.
+    first: IdMap<(Arc<Node>, u64)>,
+    better: IdMap<Sighting>,
+}
+
+/// Order of folder paths used to pick the name that carries a hardlinked file's bytes: case-insensitive,
+/// then exact, comparing UTF-16 code units so the JavaScript scanner (string comparison) agrees.
+fn path_cmp(a: &str, b: &str) -> Cmp {
+    a.to_lowercase().encode_utf16().cmp(b.to_lowercase().encode_utf16()).then_with(|| a.encode_utf16().cmp(b.encode_utf16()))
+}
 
 // ---------- per-directory tree node ----------
 struct Node {
@@ -233,12 +266,18 @@ struct Shared {
     cloud_bytes: AtomicU64,
     allocated_bytes: AtomicU64,
     folder_count: AtomicU64,
-    child_count: AtomicU64,
-    ids: Vec<Mutex<IdSet>>,
+    child_file_count: AtomicU64,
+    child_folder_count: AtomicU64,
+    ids: Vec<Mutex<IdShard>>,
     id_count: AtomicUsize,
+    /// Every folder node, kept (only where file IDs are tracked) so folder sizes can be corrected at the end.
+    nodes: Mutex<Vec<Arc<Node>>>,
     top_files: Mutex<TopN<FileRow>>,
     top_folders: Mutex<TopN<FolderRow>>,
-    children: Mutex<TopN<Value>>,
+    /// Browse mode: direct children of the scan root. Files and folders are kept apart so the folder rows can be
+    /// rebuilt exactly after hardlink attribution; they are merged when the result is sent.
+    children_files: Mutex<TopN<Value>>,
+    children_folders: Mutex<TopN<Value>>,
     measured: Mutex<Vec<Value>>,
     global: Mutex<Local>,
     current: Mutex<String>,
@@ -297,23 +336,35 @@ impl Shared {
                 || lower.strip_prefix(e.as_str()).is_some_and(|rest| e.ends_with('\\') || rest.starts_with('\\'))
         })
     }
-    /// True the first time a file identity is seen; repeated identities are extra hardlink names.
-    fn first_sight(&self, id: u128) -> bool {
+    /// True the first time a file identity is seen; repeated identities are extra hardlink names. A repeated
+    /// name that sorts ahead of the one carrying the bytes is remembered for `resolve_hardlinks`.
+    fn first_sight(&self, node: &Arc<Node>, e: &Entry) -> bool {
+        let id = e.file_id;
         if !self.dedupe || id == 0 {
             return true;
         }
         let shard = &self.ids[(((id as u64) ^ ((id >> 64) as u64)).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 58) as usize % SHARDS];
-        let mut set = shard.lock().unwrap_or_else(|e| e.into_inner());
-        if set.contains(&id) {
-            return false;
+        let mut guard = shard.lock().unwrap_or_else(|x| x.into_inner());
+        let IdShard { first, better } = &mut *guard;
+        match first.get(&id) {
+            None => {
+                if self.id_count.load(Relaxed) >= ID_CAP {
+                    self.hardlinks_unchecked.store(true, Relaxed);
+                    return true;
+                }
+                first.insert(id, (node.clone(), e.size));
+                self.id_count.fetch_add(1, Relaxed);
+                true
+            }
+            Some((owner, _)) => {
+                let carrier = better.get(&id).map_or(owner, |b| &b.node);
+                // Two names in one folder: the one listed first (already counted) keeps the bytes.
+                if !Arc::ptr_eq(carrier, node) && path_cmp(&node.path, &carrier.path) == Cmp::Less {
+                    better.insert(id, Sighting { node: node.clone(), name: e.name.clone(), size: e.size, allocated: e.allocated, modified_ms: e.modified_ms });
+                }
+                false
+            }
         }
-        if self.id_count.load(Relaxed) >= ID_CAP {
-            self.hardlinks_unchecked.store(true, Relaxed);
-            return true;
-        }
-        set.insert(id);
-        self.id_count.fetch_add(1, Relaxed);
-        true
     }
     fn settle(&self, node: &Arc<Node>) {
         if node.pending.fetch_sub(1, AcqRel) == 1 {
@@ -340,8 +391,8 @@ impl Shared {
         let (size, files, partial) = (node.size.load(Relaxed), node.files.load(Relaxed), node.incomplete.load(Relaxed));
         let row = FolderRow { path: node.path.clone(), name: basename(&node.path), size, files, partial };
         if self.req.browse && node.parent.as_ref().is_some_and(|p| p.is_root) {
-            self.children.lock().unwrap_or_else(|e| e.into_inner()).add(size, row.path.clone(), row.json());
-            self.child_count.fetch_add(1, Relaxed);
+            self.children_folders.lock().unwrap_or_else(|e| e.into_inner()).add(size, row.path.clone(), row.json());
+            self.child_folder_count.fetch_add(1, Relaxed);
         }
         if !node.is_root && size >= self.req.folder_min_size {
             self.top_folders.lock().unwrap_or_else(|e| e.into_inner()).add(size, row.path.clone(), row);
@@ -427,7 +478,7 @@ fn process(sh: &Shared, node: &Arc<Node>, local: &mut Local) -> Vec<Arc<Node>> {
             return true;
         }
         let cloud = e.is_cloud();
-        let repeated = !cloud && !sh.first_sight(e.file_id);
+        let repeated = !cloud && !sh.first_sight(node, &e);
         let counted = if repeated || cloud { 0 } else { e.size };
         files += 1;
         bytes += counted;
@@ -464,10 +515,10 @@ fn process(sh: &Shared, node: &Arc<Node>, local: &mut Local) -> Vec<Arc<Node>> {
         let wanted = e.size >= sh.req.min_size && !repeated;
         let in_children = sh.req.browse && node.is_root;
         if wanted || in_children {
-            let row = FileRow { path: join(&node.path, &e.name), name: e.name, size: e.size, modified: e.modified_ms, kind: KINDS[kind], cloud, allocated: e.allocated };
+            let row = FileRow { path: join(&node.path, &e.name), name: e.name, size: e.size, modified: e.modified_ms, kind: KINDS[kind], cloud, allocated: e.allocated, id: if sh.dedupe { e.file_id } else { 0 } };
             if in_children {
-                sh.children.lock().unwrap_or_else(|x| x.into_inner()).add(row.size, row.path.clone(), row.json(scope));
-                sh.child_count.fetch_add(1, Relaxed);
+                sh.children_files.lock().unwrap_or_else(|x| x.into_inner()).add(row.size, row.path.clone(), row.json(scope));
+                sh.child_file_count.fetch_add(1, Relaxed);
             }
             if wanted {
                 if !cloud {
@@ -514,6 +565,7 @@ fn process(sh: &Shared, node: &Arc<Node>, local: &mut Local) -> Vec<Arc<Node>> {
 
 fn worker(sh: &Shared) {
     let mut local = Local::default();
+    let mut retained: Vec<Arc<Node>> = Vec::new();
     let mut flushed = Instant::now();
     loop {
         let node = {
@@ -530,6 +582,9 @@ fn worker(sh: &Shared) {
         };
         let Some(node) = node else { break };
         let kids = process(sh, &node, &mut local);
+        if sh.dedupe {
+            retained.extend(kids.iter().cloned());
+        }
         if !kids.is_empty() {
             let mut q = sh.queue.lock().unwrap_or_else(|e| e.into_inner());
             q.outstanding += kids.len();
@@ -551,6 +606,148 @@ fn worker(sh: &Shared) {
         }
     }
     sh.global.lock().unwrap_or_else(|e| e.into_inner()).merge(&mut local);
+    if !retained.is_empty() {
+        sh.nodes.lock().unwrap_or_else(|e| e.into_inner()).extend(retained);
+    }
+}
+
+// ---------- hardlink attribution ----------
+fn add_to_chain(node: &Arc<Node>, bytes: u64) {
+    let mut at = Some(node);
+    while let Some(n) = at {
+        n.size.fetch_add(bytes, Relaxed);
+        at = n.parent.as_ref();
+    }
+}
+// The helpers below run after every worker has finished, so plain load-then-store is race-free.
+fn saturating_sub(counter: &AtomicU64, bytes: u64) {
+    counter.store(counter.load(Relaxed).saturating_sub(bytes), Relaxed);
+}
+fn remove_from_chain(node: &Arc<Node>, bytes: u64) {
+    let mut at = Some(node);
+    while let Some(n) = at {
+        saturating_sub(&n.size, bytes);
+        at = n.parent.as_ref();
+    }
+}
+/// Replaces `from` with `to` in a total.
+fn shift(counter: &AtomicU64, from: u64, to: u64) {
+    if to >= from {
+        counter.fetch_add(to - from, Relaxed);
+    } else {
+        saturating_sub(counter, from - to);
+    }
+}
+/// Category index and extension bucket for a file name, as `process` computes them.
+fn name_kind(name: &str) -> (usize, String) {
+    let lowered = extension(name).to_lowercase();
+    let kind = kind_index(&lowered);
+    (kind, if lowered.is_empty() { "(none)".to_owned() } else { lowered })
+}
+/// Moves the bytes of hardlinked files from the name a worker met first to the name that sorts first, so the
+/// result does not depend on scan order. Runs once, after every worker has finished.
+fn resolve_hardlinks(sh: &Shared) {
+    if !sh.dedupe || sh.cancelled() {
+        return;
+    }
+    struct Move {
+        id: u128,
+        from: Arc<Node>,
+        counted: u64,
+        to: Sighting,
+    }
+    let mut moves: Vec<Move> = Vec::new();
+    for shard in &sh.ids {
+        let mut guard = shard.lock().unwrap_or_else(|e| e.into_inner());
+        let IdShard { first, better } = &mut *guard;
+        for (id, to) in better.drain() {
+            if let Some((from, counted)) = first.get(&id) {
+                moves.push(Move { id, from: from.clone(), counted: *counted, to });
+            }
+        }
+    }
+    if moves.is_empty() {
+        return;
+    }
+    // Read each affected folder once more to learn the name the bytes were first counted under.
+    let mut by_folder: HashMap<*const Node, (Arc<Node>, Vec<usize>)> = HashMap::new();
+    for (i, m) in moves.iter().enumerate() {
+        by_folder.entry(Arc::as_ptr(&m.from)).or_insert_with(|| (m.from.clone(), Vec::new())).1.push(i);
+    }
+    // (name, allocated) of the first name listed for each file ID, per move.
+    let mut previous: Vec<Option<(String, u64)>> = (0..moves.len()).map(|_| None).collect();
+    for (folder, wanted) in by_folder.values() {
+        let Ok(dir) = Dir::open(&folder.path) else { continue };
+        let ids: HashMap<u128, usize> = wanted.iter().map(|&i| (moves[i].id, i)).collect();
+        let mut left = ids.len();
+        let _ = dir.list(|e: Entry| {
+            if e.is_dir() || e.is_link() || e.is_cloud() {
+                return true;
+            }
+            if let Some(&i) = ids.get(&e.file_id) {
+                if previous[i].is_none() && e.size == moves[i].counted {
+                    previous[i] = Some((e.name, e.allocated));
+                    left -= 1;
+                }
+            }
+            left > 0
+        });
+    }
+    let mut moved_ids: HashSet<u128> = HashSet::new();
+    let mut new_rows: Vec<FileRow> = Vec::new();
+    {
+        let mut global = sh.global.lock().unwrap_or_else(|e| e.into_inner());
+        for (m, was) in moves.iter().zip(previous) {
+            // A file that changed or vanished since it was counted keeps its first attribution.
+            let Some((old_name, old_allocated)) = was else { continue };
+            let (old_kind, old_ext) = name_kind(&old_name);
+            let (new_kind, new_ext) = name_kind(&m.to.name);
+            let (s0, sc) = (m.counted, m.to.size);
+            remove_from_chain(&m.from, s0);
+            add_to_chain(&m.to.node, sc);
+            shift(&sh.bytes, s0, sc);
+            shift(&sh.hardlink_bytes, sc, s0);
+            shift(&sh.allocated_bytes, old_allocated, m.to.allocated);
+            global.categories[old_kind] = global.categories[old_kind].saturating_sub(s0);
+            global.categories[new_kind] += sc;
+            let bucket = |map: &HashMap<String, (u64, u64)>, key: &str| if map.contains_key(key) { key.to_owned() } else { "(other)".to_owned() };
+            let old_bucket = bucket(&global.extensions, &old_ext);
+            if let Some(entry) = global.extensions.get_mut(&old_bucket) {
+                entry.0 = entry.0.saturating_sub(s0);
+            }
+            let new_bucket = bucket(&global.extensions, &new_ext);
+            global.extensions.entry(new_bucket).or_insert((0, 0)).0 += sc;
+            if s0 >= sh.req.min_size {
+                shift(&sh.large_count, 1, 0);
+                shift(&sh.large_bytes, s0, 0);
+            }
+            if sc >= sh.req.min_size {
+                sh.large_count.fetch_add(1, Relaxed);
+                sh.large_bytes.fetch_add(sc, Relaxed);
+                new_rows.push(FileRow { path: join(&m.to.node.path, &m.to.name), name: m.to.name.clone(), size: sc, modified: m.to.modified_ms, kind: KINDS[new_kind], cloud: false, allocated: m.to.allocated, id: m.id });
+            }
+            moved_ids.insert(m.id);
+        }
+    }
+    if moved_ids.is_empty() {
+        return;
+    }
+    {
+        let mut top = sh.top_files.lock().unwrap_or_else(|e| e.into_inner());
+        top.remove_where(|row| row.id != 0 && moved_ids.contains(&row.id));
+        for row in new_rows {
+            top.add(row.size, row.path.clone(), row);
+        }
+    }
+    // Folder sizes changed along the old and new paths: rebuild every folder row from the corrected nodes.
+    *sh.top_folders.lock().unwrap_or_else(|e| e.into_inner()) = TopN::new(LIMIT);
+    *sh.children_folders.lock().unwrap_or_else(|e| e.into_inner()) = TopN::new(LIMIT);
+    sh.measured.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    sh.folder_count.store(0, Relaxed);
+    sh.child_folder_count.store(0, Relaxed);
+    for node in sh.nodes.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+        sh.record(node);
+    }
 }
 
 // ---------- progress output ----------
@@ -609,9 +806,16 @@ fn message(sh: &Shared, elapsed_ms: u128, paused: bool, done: bool, light: bool)
         object.insert("extensions".into(), Value::Array(extensions));
         object.insert("extensionCount".into(), json!(distinct));
         if sh.req.browse {
-            let children = sh.children.lock().unwrap_or_else(|e| e.into_inner()).sorted();
-            object.insert("children".into(), Value::Array(children));
-            object.insert("childCount".into(), json!(sh.child_count.load(Relaxed)));
+            // Each heap holds the largest rows of its kind, so the largest of the union come from their union.
+            let mut merged: TopN<Value> = TopN::new(LIMIT);
+            for heap in [&sh.children_files, &sh.children_folders] {
+                for item in heap.lock().unwrap_or_else(|e| e.into_inner()).sorted() {
+                    let (size, path) = (item["size"].as_u64().unwrap_or(0), item["path"].as_str().unwrap_or_default().to_owned());
+                    merged.add(size, path, item);
+                }
+            }
+            object.insert("children".into(), Value::Array(merged.sorted()));
+            object.insert("childCount".into(), json!(sh.child_file_count.load(Relaxed) + sh.child_folder_count.load(Relaxed)));
         }
     }
     out
@@ -656,12 +860,15 @@ pub fn run(req: Request, controls: Arc<Controls>) -> i32 {
         cloud_bytes: AtomicU64::new(0),
         allocated_bytes: AtomicU64::new(0),
         folder_count: AtomicU64::new(0),
-        child_count: AtomicU64::new(0),
-        ids: (0..SHARDS).map(|_| Mutex::new(IdSet::default())).collect(),
+        child_file_count: AtomicU64::new(0),
+        child_folder_count: AtomicU64::new(0),
+        ids: (0..SHARDS).map(|_| Mutex::new(IdShard::default())).collect(),
         id_count: AtomicUsize::new(0),
+        nodes: Mutex::new(Vec::new()),
         top_files: Mutex::new(TopN::new(LIMIT)),
         top_folders: Mutex::new(TopN::new(LIMIT)),
-        children: Mutex::new(TopN::new(LIMIT)),
+        children_files: Mutex::new(TopN::new(LIMIT)),
+        children_folders: Mutex::new(TopN::new(LIMIT)),
         measured: Mutex::new(Vec::new()),
         global: Mutex::new(Local::default()),
         current: Mutex::new(root.clone()),
@@ -672,6 +879,9 @@ pub fn run(req: Request, controls: Arc<Controls>) -> i32 {
         for dir in quick_roots(&sh) {
             seeds.push(Node::new(dir, None, false, false));
         }
+    }
+    if sh.dedupe {
+        sh.nodes.lock().unwrap_or_else(|e| e.into_inner()).extend(seeds.iter().cloned());
     }
     {
         let mut q = sh.queue.lock().unwrap_or_else(|e| e.into_inner());
@@ -719,6 +929,7 @@ pub fn run(req: Request, controls: Arc<Controls>) -> i32 {
             }
         }
     });
+    resolve_hardlinks(&sh);
     let elapsed = started.elapsed().saturating_sub(paused_total).as_millis();
     emit(&message(&sh, elapsed, false, true, false), &controls);
     0
