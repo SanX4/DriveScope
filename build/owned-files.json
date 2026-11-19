@@ -16,7 +16,7 @@
     },
     {
       "path": "DriveScope.exe",
-      "sha256": "7b70543f3684fdb1c77f9e5909ee23dfd8cbef8cab6592a6c6350ec34532bb1f"
+      "sha256": "d1f6ce9f97a4e6f8b8bc9c1942ac555230f0ef78c0af12e553252de1d376e5de"
     },
     {
       "path": "dxcompiler.dll",
@@ -264,7 +264,7 @@
     },
     {
       "path": "resources/app.asar",
-      "sha256": "32aa7274687f3f47f6af7a22dc30410dd86b2a770e72a2f2aed5023046963561"
+      "sha256": "a048cbc80ac58b65a611d9194b8bc8b1b13de6d53f83c3da65b0de8d69ca5406"
     },
     {
       "path": "resources/app.asar.unpacked/src/app-measure.js",
