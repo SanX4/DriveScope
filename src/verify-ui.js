@@ -65,6 +65,9 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell}) {
     await settle();
     await fs.writeFile(path.join(shots,'DriveScope-folders.png'),(await win.webContents.capturePage()).toPNG());
     await evaluate('document.getElementById("view-folders").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true}));');
+    assert.equal(await evaluate('state.view'),'map');
+    assert.equal(await evaluate('document.activeElement.id'),'view-map');
+    await evaluate('document.getElementById("view-map").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true}));');
     assert.equal(await evaluate('state.view'),'applications');
     assert.equal(await evaluate('document.activeElement.id'),'view-applications');
     assert.equal(await evaluate('document.querySelectorAll("#files tr").length'),1);
@@ -200,7 +203,19 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell}) {
       const driversPath=path.join(root,'drivers-report.csv');dialog.showSaveDialog=async()=>({canceled:false,filePath:driversPath});
       await evaluate('document.getElementById("export").click();');await waitFor('!state.operating');
       const driversCSV=await fs.readFile(driversPath,'utf8');assert.ok(driversCSV.includes('Sample audio driver') && driversCSV.includes('"driver"'));assert.ok(!driversCSV.includes('Media editor'),'Driver report is separate');
-      await evaluate('view("folders");document.getElementById("browse-scope").click();');await waitFor('!state.browsing && !!state.detail');
+      // With the scan's folder tree the scan folder opens at once; the exact review of every file is one more click.
+      await evaluate('view("folders");document.getElementById("browse-scope").click();');
+      assert.equal(await evaluate('state.node'),0,'Explore scan folder opens the tree at its root');assert.equal(await evaluate('state.detail'),null,'No folder scan is needed to open the tree');
+      // The scan folder holds two large files (listed from the scan's largest-files list) and a 22-byte subfolder (a summary row).
+      assert.deepEqual(await evaluate('filtered().map(r=>r.name)'),['holiday-film.mp4','photo-library.zip','Smaller folders']);
+      assert.equal(await evaluate('filtered().reduce((n,r)=>n+r.size,0)'),await evaluate('state.stats.bytes'),'The rows add up to everything the scan counted');
+      assert.equal(await evaluate('[...document.querySelectorAll("#files input")].every(i=>i.disabled)'),true,'Files shown in the tree view are for review, not selection');
+      // The same level on the map: the two large files are tiles that show them in Explorer; the 22-byte folder is too small to draw.
+      await evaluate('view("map");');
+      assert.deepEqual(await evaluate('[...document.querySelectorAll("#map .tile")].map(t=>t.tagName+":"+t.getAttribute("aria-label").split(",")[0])'),['BUTTON:holiday-film.mp4','BUTTON:photo-library.zip'],'Large files are tiles, and a tile too small to see is not drawn');
+      assert.match(await evaluate('document.getElementById("map-note").textContent'),/1 more is too small to draw/);
+      await evaluate('view("folders");');
+      await evaluate('document.getElementById("review-folder").click();');await waitFor('!state.browsing && !!state.detail');
       assert.equal(await evaluate('state.detail.scope'),downloads);
       assert.equal(await evaluate('state.detail.childCount'),3);
       assert.ok(await evaluate('state.detail.children.some(f=>f.name==="nested" && f.size<10485760)'),'Small folders available beyond largest-folder list');
@@ -221,7 +236,7 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell}) {
       assert.equal(await evaluate('state.trail.length'),1,'Breadcrumb returns to parent');
       await evaluate('document.getElementById("view-folders").click();');assert.equal(await evaluate('state.detail'),null,'Folder tab returns to overview');
       assert.ok(await evaluate(`window.driveScope.browse(${JSON.stringify(path.join(downloads,'keep'))}).then(()=>false,()=>true)`),'Excluded folders cannot be browsed');
-      await evaluate('document.getElementById("browse-scope").click();document.getElementById("scan").click();');await waitFor('!state.browsing && !!state.detail');
+      await evaluate('document.getElementById("browse-scope").click();document.getElementById("review-folder").click();document.getElementById("scan").click();');await waitFor('!state.browsing && !!state.detail');
       assert.equal(await evaluate('state.detail.cancelled'),true,'Folder scans can be stopped');
       await evaluate(`(async()=>{await explore(${JSON.stringify(downloads)});document.getElementById('scan-settings').open=true;document.getElementById('dismiss-notice').click();})()`);
       await settle();await fs.writeFile(path.join(shots,'DriveScope-features.png'),(await win.webContents.capturePage()).toPNG());
@@ -233,6 +248,96 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell}) {
       await evaluate('leaveFolder();document.querySelector("#exclusion-list button").click();');await waitFor('!state.operating && state.exclusions.length===0');
       assert.deepEqual(JSON.parse(await fs.readFile(path.join(app.getPath('userData'),'scan-settings.json'),'utf8'))[root].exclusions,[],'Exclusions can be removed');
     } finally {dialog.showOpenDialog=originalOpen;dialog.showSaveDialog=originalSave;}
+    // Folder tree and map. A purpose-built tree outside %TEMP% (AppData is protected, which would disable rows): 24 MiB Big,
+    // 24 MiB Media (Films 12, Music 9, 3 of its own), 15 MiB Games (pak 14, 1 of its own), 6 MiB Docs (a 10-byte subfolder).
+    const mapRoot=await fs.mkdtemp(path.join(os.homedir(),'DriveScope-map-'));
+    try {
+      const MiB=1024**2;
+      for(const [name,bytes] of [['Big/video.bin',24*MiB],['Media/Films/film.bin',12*MiB],['Media/Music/song.bin',9*MiB],['Media/cover.bin',3*MiB],['Games/pak/a.bin',14*MiB],['Games/readme.bin',MiB],['Docs/report.bin',6*MiB],['Docs/tiny/note.txt',10]]) {
+        const p=path.join(mapRoot,name);await fs.mkdir(path.dirname(p),{recursive:true});const fd=await fs.open(p,'w');await fd.truncate(bytes);await fd.close();
+      }
+      addTestDrive(mapRoot,[]);
+      win.setSize(1280,1000);await settle();
+      // Count folder scans: the tree must open folders without one. explore() is the only caller of browse.
+      await evaluate('window.__explores=0;if(!window.__wrapped){const original=explore;window.explore=(...a)=>{window.__explores++;return original(...a);};window.__wrapped=true;}');
+      await evaluate('state.detail=null;state.trail=[];view("files");');
+      await evaluate(`state.running=true;state.stats=null;window.driveScope.start({root:${JSON.stringify(mapRoot)},mode:'full'});`);await waitFor('state.stats?.done===true && !state.running');
+      assert.equal(await evaluate('state.tree.nodes.length'),8,'The scan sent a tree: root, five folders of 1 MiB or more, and Films and Music');
+      assert.equal(await evaluate('"tree" in state.stats'),false,'The raw tree is not kept beside the expanded one');
+      // Map tab.
+      await evaluate('document.getElementById("view-map").click();');
+      assert.equal(await evaluate('document.getElementById("map-panel").hidden'),false);
+      assert.equal(await evaluate('getComputedStyle(document.querySelector(".table-wrap")).display'),'none','The table gives way to the map');
+      assert.equal(await evaluate('document.getElementById("view-map").getAttribute("aria-selected")'),'true');
+      const tilesAt=()=>evaluate(`(()=>{const box=document.getElementById('map').getBoundingClientRect();return {w:box.width,h:box.height,label:document.getElementById('map').getAttribute('aria-label'),tiles:[...document.querySelectorAll('#map .tile')].map(t=>{const r=t.getBoundingClientRect();return {x:r.left-box.left,y:r.top-box.top,w:r.width,h:r.height,label:t.getAttribute('aria-label'),tag:t.tagName,text:t.textContent}})}})()`);
+      let level=await tilesAt();
+      assert.deepEqual(level.tiles.map(t=>t.label.split(',')[0]),['Big','Media','Games','Docs'],'Tiles run largest first, equal sizes by name');
+      assert.deepEqual(level.tiles.map(t=>t.tag),['BUTTON','BUTTON','BUTTON','BUTTON'],'Every folder tile is a real button, in size order');
+      assert.match(level.tiles[0].label,/^Big, 24\.0 MB, 35%$/);assert.match(level.label,/^Folder map of /);
+      const inside=level.tiles.every(t=>t.x>=-1&&t.y>=-1&&t.x+t.w<=level.w+1&&t.y+t.h<=level.h+1);assert.ok(inside,'Tiles stay inside the map');
+      const overlap=level.tiles.some((a,i)=>level.tiles.some((b,j)=>j>i&&Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x)>1&&Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y)>1));assert.ok(!overlap,'Tiles do not overlap');
+      assert.ok(level.tiles.reduce((n,t)=>n+t.w*t.h,0)>level.w*level.h*.95,'Tiles fill the map');
+      assert.ok(level.tiles[0].text.includes('Big'),'A large tile shows its name');
+      await evaluate('document.getElementById("dismiss-notice").click();document.querySelector(".view-tabs").scrollIntoView({block:"start"});');
+      await settle();await fs.writeFile(path.join(shots,'DriveScope-map.png'),(await win.webContents.capturePage()).toPNG());
+      // Opening a folder tile is instant (no folder scan) and the breadcrumbs follow.
+      await evaluate('document.querySelectorAll("#map button")[1].click();');
+      assert.equal(await evaluate('state.tree.nodes[state.node].name'),'Media');
+      level=await tilesAt();
+      assert.deepEqual(level.tiles.map(t=>t.label.split(',')[0]),['Films','Music','Files in this folder'],'A level shows its subfolders and the bytes of its own files');
+      assert.deepEqual(level.tiles.map(t=>t.tag),['BUTTON','BUTTON','DIV'],'The files tile is not a button');
+      assert.equal(await evaluate('document.activeElement.id'),'map','Focus moves to the map so the new location is announced');
+      assert.equal(await evaluate('[...document.querySelectorAll("#breadcrumbs button")].map(b=>b.textContent).join("|")'),mapRoot+'|Media');
+      assert.equal(await evaluate('document.querySelector("#breadcrumbs [aria-current=location]").textContent'),'Media');
+      assert.equal(await evaluate('document.getElementById("folder-title").textContent'),path.join(mapRoot,'Media'));
+      assert.match(await evaluate('document.getElementById("folder-summary").textContent'),/^24\.0 MB · 3 files in nested contents · 3\.0 MB in its own files · 2 subfolders shown · From the scan$/);
+      assert.equal(await evaluate('window.__explores'),0,'No folder scan was started');
+      // The Folders tab shows the same location as rows that add up to the folder, without the size filter.
+      await evaluate('view("folders");');
+      assert.equal(await evaluate('state.node!==null && treeMode()'),true,'The location carries over to the Folders tab');
+      assert.equal(await evaluate('document.getElementById("minimum").disabled'),true,'The size filter is off while a tree folder is shown');
+      assert.deepEqual(await evaluate('filtered().map(r=>r.name)'),['Films','Music','Files in this folder']);
+      assert.equal(await evaluate('filtered().reduce((n,r)=>n+r.size,0)'),24*1024**2,'Rows add up to the folder');
+      assert.equal(await evaluate('[...document.querySelectorAll("#files input")].every(i=>i.disabled)'),true,'Tree rows cannot be selected for recycling');
+      assert.equal(await evaluate('document.getElementById("export").disabled'),true);
+      assert.equal(await evaluate('document.getElementById("review-folder").hidden'),false);
+      // A folder's row opens it at once; a folder with a tiny subfolder shows that as one summary row.
+      await evaluate('document.querySelector("#breadcrumbs button").click();');assert.equal(await evaluate('state.node'),null,'All folders leaves the tree');
+      await evaluate('document.getElementById("browse-scope").click();');assert.equal(await evaluate('state.node'),0);
+      assert.deepEqual(await evaluate('filtered().map(r=>r.name)'),['Big','Media','Games','Docs']);
+      await evaluate('[...document.querySelectorAll("#files .file-link")].find(b=>b.textContent==="Docs").click();');
+      assert.equal(await evaluate('state.tree.nodes[state.node].name'),'Docs');
+      assert.deepEqual(await evaluate('filtered().map(r=>[r.name,r.size])'),[['Files in this folder',6*1024**2],['Smaller folders',10]]);
+      assert.equal(await evaluate('document.querySelectorAll("#files .folder-button").length'),0,'Summary rows have nothing to open');
+      assert.equal(await evaluate('window.__explores'),0,'Still no folder scan');
+      // "Review every file here" is the exact, selectable review, and it is a real folder scan.
+      await evaluate('document.getElementById("review-folder").click();');await waitFor('!state.browsing && !!state.detail');
+      assert.equal(await evaluate('state.detail.scope'),path.join(mapRoot,'Docs'));assert.equal(await evaluate('window.__explores'),1);
+      assert.equal(await evaluate('document.getElementById("review-folder").hidden'),true,'The exact review has its own controls');
+      await evaluate('document.querySelector("#breadcrumbs button").click();');assert.equal(await evaluate('state.detail'),null);assert.equal(await evaluate('state.node'),null,'All folders returns to the overview');
+      // The map from the Map tab can also start the exact review: it switches to the Folders tab first.
+      await evaluate('view("map");');await evaluate('document.querySelectorAll("#map button")[0].click();');
+      await evaluate('document.getElementById("review-folder").click();');await waitFor('!state.browsing && !!state.detail');
+      assert.equal(await evaluate('state.view'),'folders');assert.equal(await evaluate('state.detail.scope'),path.join(mapRoot,'Big'));
+      await evaluate('leaveFolder();view("map");');
+      // Narrow windows and large text keep the map inside the page.
+      win.setSize(780,760);await settle();
+      assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth'),'The map fits narrow windows');
+      assert.ok((await tilesAt()).tiles.length>0,'The map is redrawn at the new size');
+      win.webContents.setZoomFactor(2);await settle();assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth'),'The map fits 200% zoom');win.webContents.setZoomFactor(1);
+      win.setSize(1280,1000);await settle();
+      // A Quick scan has no tree, so the map says what it needs instead of showing something wrong.
+      await evaluate(`state.tree=null;state.node=null;state.running=true;state.stats=null;window.driveScope.start({root:${JSON.stringify(mapRoot)},mode:'quick'});`);await waitFor('state.stats?.done===true && !state.running');
+      assert.equal(await evaluate('state.tree'),null,'A Quick scan sends no tree');
+      assert.equal(await evaluate('document.querySelectorAll("#map .tile").length'),0);
+      assert.match(await evaluate('document.getElementById("map-note").textContent'),/Full scan/);
+      // Starting a scan forgets the old tree at once (this one scans the small test drive and scope used above).
+      await evaluate(`state.running=true;state.stats=null;window.driveScope.start({root:${JSON.stringify(mapRoot)},mode:'full'});`);await waitFor('state.stats?.done===true && !state.running');
+      assert.notEqual(await evaluate('state.tree'),null);
+      assert.equal(await evaluate('document.getElementById("scan").click();state.tree===null'),true,'Starting a scan clears the old tree');
+      await waitFor('state.stats?.done===true && !state.running');
+      await evaluate('view("files");');
+    } finally {await fs.rm(mapRoot,{recursive:true,force:true});}
     // Main-process cleanup checks run on disposable files outside protected AppData.
     const cleanupRoot=await fs.mkdtemp(path.join(os.homedir(),'DriveScope-verification-'));
     const messageBox=dialog.showMessageBox,trashItem=shell.trashItem,saveDialog=dialog.showSaveDialog;
@@ -312,7 +417,7 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell}) {
       await evaluate('document.getElementById("dismiss-result").click();');assert.equal(await evaluate('document.getElementById("cleanup-result").hidden'),true);
       assert.ok((await fs.stat(repo)).isFile() && (await fs.stat(linked)).isFile(),'Protected and hardlinked files were never touched');
     } finally {dialog.showMessageBox=messageBox;shell.trashItem=trashItem;if(oneDrive===undefined) delete process.env.OneDrive;else process.env.OneDrive=oneDrive;await fs.rm(cardRoot,{recursive:true,force:true});}
-    console.log('UI verification passed: scan and browse workflows, filters, exports, accessibility, layouts, cancelled/denied cleanup, changed-file rejection, protected and hardlinked rows, cleanup result card and journal, and exclusive report creation. Native dialogs and recycle calls are simulated; scan traversal and file preservation checks are real.');
+    console.log('UI verification passed: scan and browse workflows, filters, exports, accessibility, layouts, cancelled/denied cleanup, changed-file rejection, protected and hardlinked rows, cleanup result card and journal, folder tree drill-down and map, and exclusive report creation. Native dialogs and recycle calls are simulated; scan traversal and file preservation checks are real.');
   } finally {await fs.rm(root,{recursive:true,force:true});}
 }
 module.exports = {verifyUI};

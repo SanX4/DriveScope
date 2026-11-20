@@ -4,6 +4,34 @@ User-facing notes. Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Folder tree, instant drill-down and a map
+
+- **Opening a folder no longer starts a scan.** A finished Full scan now carries the folder tree it already built
+  (every folder of 1 MiB or more, at most 20,000, the largest kept when a drive has more). In the **Folders** tab,
+  **Explore scan folder** and every folder name open that folder at once: its subfolders, the scan's largest files in
+  it, and two summary rows (its other files, and subfolders too small to list) that make the rows add up to the
+  folder's size. Breadcrumbs, **Open in Explorer** and the Folders tab's other controls carry over.
+- **Review every file here** is the exact review (a scan of just that folder, with checkboxes for the files that can be
+  recycled), as opening a folder used to be. Files in the instant view are for review only: nothing can be selected
+  there, so nothing about recycling changed.
+- **New Map tab.** The same tree as a treemap: each tile is a folder (or one of the scan's large files, or the rest of
+  a folder's own files), sized by the space it uses, at most 60 per level plus a tile for the smaller ones. Click a
+  folder tile to open it; click a file tile to show it in Explorer. Tiles are real buttons with names such as
+  "Media, 24.0 MB, 35%", in size order for the Tab key, with a dashed edge on folders whose contents were not read
+  in full. Tiles too small to see are not drawn (they would be invisible tab stops); the note under the map says
+  how many, and the Folders tab lists them. The map and the Folders tab share one location.
+- **Only Full scans have a tree.** A Quick scan does not read folders in full, so its Map tab says to run a Full scan.
+  Both scan engines build the same tree (checked folder by folder on a real 455,000-file drive: 5,151 of 5,152
+  folders identical; the one difference is the known `pagefile.sys` gap in the compatibility scanner). Hardlinked
+  files keep their bytes at the same name in the tree as in every other figure.
+- **Measured size and cost.** The system drive (1.06 million files in 229,000 folders) gives 12,776 tree folders and
+  608 KB of data; the 455,000-file drive gives 5,152 folders and 183 KB. Scan time with and without the tree was within
+  the run-to-run noise of a live drive (6.4 to 10.3 s on the system drive). On NTFS and ReFS the fast scanner already
+  kept every folder until the end for hardlink counting, so the tree adds no retention there; on FAT and exFAT it now
+  keeps them as well when a tree is asked for.
+- After files are moved to the Recycle Bin the tree's sizes stay as scanned and are marked partial, like the other
+  folder figures.
+
 ### Safer cleanup
 
 - **More places are protected.** Besides Windows, Program Files, ProgramData, AppData and the Recycle Bin,
