@@ -1,10 +1,13 @@
 const $ = id => document.getElementById(id);
-const views = ['files', 'folders', 'applications','drivers'];
-const state = {bin: null, drives: [], drive: null, mode: 'quick', view: 'files', running: false, stopping: false, cleaning: false, results: [], folderResults: [], applications: [], selected: new Set(), page: 0, stats: null, appLoading: false, appError: '', unlocated: 0, minimum: {files: '209715201', folders: '10485760', applications: '0',drivers:'0'}};
-Object.assign(state,{scope:null,exclusions:[],operating:false,browsing:false,detail:null,trail:[],drivers:[],unlocatedDrivers:0,sorts:{files:'size',folders:'size',applications:'size',drivers:'size'}});
+const views = ['files', 'folders', 'map', 'applications','drivers'];
+const state = {tree: null, node: null, bin: null, drives: [], drive: null, mode: 'quick', view: 'files', running: false, stopping: false, cleaning: false, results: [], folderResults: [], applications: [], selected: new Set(), page: 0, stats: null, appLoading: false, appError: '', unlocated: 0, minimum: {files: '209715201', folders: '10485760', map: '0', applications: '0',drivers:'0'}};
+Object.assign(state,{scope:null,exclusions:[],operating:false,browsing:false,detail:null,trail:[],drivers:[],unlocatedDrivers:0,sorts:{files:'size',folders:'size',map:'size',applications:'size',drivers:'size'}});
 const PAGE = 60;
 const inventoryView=()=>['applications','drivers'].includes(state.view);
 const fileView = () => state.view === 'files' || !!state.detail;
+const mapView = () => state.view === 'map';
+// Folders tab showing one folder of the scan's folder tree (instantly, with no new scan) instead of the largest-folders list.
+const treeMode = () => state.view === 'folders' && state.node !== null && !state.detail && !!state.tree;
 const currentFiles = () => source().filter(f=>f.itemType === 'file');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const viewIndicator = driveMotion.indicator($('view-indicator'), document.querySelector('.view-tabs'), () => $('view-'+state.view));
@@ -29,7 +32,7 @@ function capacity() {if (!state.drive) return; const d = state.drive; const used
 function choose(d) {
   if (state.running || state.cleaning || state.browsing || state.operating) return;
   const changed = state.drive?.root !== d.root; state.drive = d;
-  if (changed) {state.results = []; state.folderResults = []; state.applications = [];state.drivers=[];state.unlocatedDrivers=0; state.stats = null; state.bin = null; hideCleanupResult(); $('breakdown').hidden = true; state.selected.clear(); state.page = 0; state.appError = ''; state.scope=null;state.detail=null;state.trail=[]; loadSettings(d.root); $('status').textContent = 'Ready to scan ' + d.root; $('elapsed').textContent = 'Not scanned'; renderStats(); loadApplications(d.root);}
+  if (changed) {state.results = []; state.folderResults = []; state.applications = [];state.drivers=[];state.unlocatedDrivers=0; state.stats = null; state.bin = null; state.tree = null; state.node = null; hideCleanupResult(); $('breakdown').hidden = true; state.selected.clear(); state.page = 0; state.appError = ''; state.scope=null;state.detail=null;state.trail=[]; loadSettings(d.root); $('status').textContent = 'Ready to scan ' + d.root; $('elapsed').textContent = 'Not scanned'; renderStats(); loadApplications(d.root);}
   capacity(); drawDrives(); renderFiles();
 }
 async function loadApplications(root) {
@@ -51,8 +54,24 @@ function view(value) {
   if (!contentSpring.active && !reducedMotion.matches) {contentSpring.value = [.94,4]; contentSpring.velocity = [0,0]; contentSpring.paint(contentSpring.value);}
   contentSpring.to([1,0]);
 }
-function source() {if(state.detail) return state.detail.children; return state.view === 'files' ? state.results : state.view === 'folders' ? state.folderResults : state.view==='drivers' ? state.drivers : state.applications;}
-function filterConfig() {return {query:$('search').value,minimum:Number($('minimum').value),kind:state.view==='files' ? $('kind').value : 'all',olderMonths:fileView() ? Number($('age').value) : 0,sort:$('sort').value};}
+function source() {if(state.detail) return state.detail.children; if(treeMode()) return treeRows(); return state.view === 'files' ? state.results : state.view === 'folders' ? state.folderResults : state.view === 'map' ? [] : state.view==='drivers' ? state.drivers : state.applications;}
+// The folder at state.node as rows: its subfolders in the tree, the largest files the scan kept for it, and two summary
+// rows for the bytes that are in neither (its other files, and subfolders too small to list), so the rows add up to its size.
+function treeRows() {
+  const x = state.tree, node = x.nodes[state.node], rows = [];
+  for (const c of node.children) {const k = x.nodes[c]; rows.push({path: k.path, name: k.name, size: k.size, files: k.files, kind: 'Folder', partial: k.partial, itemType: 'folder'});}
+  const listed = nodeFiles(state.node);
+  rows.push(...listed);
+  const other = node.direct - listed.reduce((n, f) => n + (f.cloud ? 0 : f.size), 0);
+  if (other > 0) rows.push({path: '', name: listed.length ? 'Other files in this folder' : 'Files in this folder', size: other, kind: 'Summary', itemType: 'summary', summary: 'files', note: 'Not listed one by one'});
+  const small = driveTree.leftOut(x, state.node);
+  if (small > 0) rows.push({path: '', name: 'Smaller folders', size: small, kind: 'Summary', itemType: 'summary', summary: 'folders', note: 'Too small to list one by one'});
+  return rows;
+}
+// The scan's largest files (the ones it kept rows for) that sit directly in the tree folder `i`.
+const nodeFiles = i => state.results.filter(f => driveTree.lookup(state.tree, dirOf(f.path)) === i);
+const dirOf = p => {const i = p.lastIndexOf('\\'); return i <= 2 && /^[a-z]:/i.test(p) ? p.slice(0, i + 1) : p.slice(0, i);};
+function filterConfig() {return {query:$('search').value,minimum:treeMode() ? 0 : Number($('minimum').value),kind:state.view==='files' ? $('kind').value : 'all',olderMonths:fileView() ? Number($('age').value) : 0,sort:$('sort').value};}
 function filtered() {return driveFilters.filterRows(source(),filterConfig());}
 async function reveal(p) {try {await window.driveScope.reveal(p);} catch(e) {notice('Could not open folder: ' + e.message);}}
 function configureView() {
@@ -60,24 +79,29 @@ function configureView() {
   viewIndicator.update();
   $('count-drivers').textContent=state.drivers.length.toLocaleString();$('count-files').textContent = state.results.length.toLocaleString(); $('count-folders').textContent = state.folderResults.length.toLocaleString(); $('count-applications').textContent = state.applications.length.toLocaleString();
   $('results-body').setAttribute('aria-labelledby', 'view-'+state.view); $('results-table').classList.toggle('readonly',!fileView()); $('kind').hidden = state.view !== 'files'; $('trash').hidden = !fileView(); $('manage-apps').hidden = state.view !== 'applications';
+  document.querySelector('.results-panel').classList.toggle('map-mode', mapView()); $('map-panel').hidden = !mapView();
   $('search').placeholder = 'Search ' + (state.detail ? 'folder contents' : state.view) + ' or paths'; $('type-heading').textContent = state.detail ? 'Type / contents' : state.view === 'files' ? 'Type' : state.view === 'folders' ? 'Contents' : 'Publisher';
   configureExtras(); const cap = state.stats?.limit || 2000;
   if(state.detail) {$('results-note').textContent=`Direct children, including small files. Folder names explore contents; file names open Explorer. ${state.detail.childCount>state.detail.limit ? 'Showing the largest '+state.detail.limit+' children.' : ''} ${Number($('age').value) ? 'Date filter shows files only.' : ''}`; return;}
+  if(treeMode()) {$('results-note').textContent='Subfolders and the largest files directly in this folder, from the scan. Click a folder to open it at once. Review every file here lists everything in it exactly, with checkboxes for files that can be recycled.';return;}
+  if(mapView()) {$('results-note').textContent='Each tile is a folder, sized by the space its contents use. Click a tile to open that folder.';return;}
   if(state.view==='drivers') {$('results-note').textContent=`Identified driver packages registered in Windows with a location on this drive. Estimates and shared folders may overlap. Drivers are not removed by this app.${state.unlocatedDrivers ? ' '+state.unlocatedDrivers+' packages without a drive location are excluded.' : ''}`;return;}
   $('results-note').textContent = state.view === 'files' ? `Click a file name to show it in Explorer. Modification date does not mean last used.${state.stats?.largeCount > cap ? ` Showing the largest ${cap.toLocaleString()} files.` : ''}` : state.view === 'folders' ? `Includes nested scanned contents. Parent and child folders overlap.${state.stats?.folderCount > cap ? ` Showing the largest ${cap.toLocaleString()} folders.` : ''}` : `${state.appError || 'Estimated sizes come from Windows. Full scan measures accessible install folders; shared folders may overlap.'}${state.unlocated ? ` ${state.unlocated} entries without a drive location are excluded.` : ''}`;
 }
 // A row can be ticked only if it is a file the cleanup step could accept: not cloud-only, hardlinked or protected.
 const selectable = f => f.itemType === 'file' && !driveProtection.refusalReason(f);
 function renderFiles() {
-  configureView(); const list = filtered(); state.page = Math.min(state.page,Math.max(0,Math.ceil(list.length/PAGE)-1)); const slice = list.slice(state.page*PAGE,(state.page+1)*PAGE); const fragment = document.createDocumentFragment();
+  configureView();
+  if (mapView()) {renderMap(); selection(); controls(); return;}
+  const list = filtered(); state.page = Math.min(state.page,Math.max(0,Math.ceil(list.length/PAGE)-1)); const slice = list.slice(state.page*PAGE,(state.page+1)*PAGE); const fragment = document.createDocumentFragment();
   for (const f of slice) {
-    const isFile=f.itemType==='file'; const isFolder=f.itemType==='folder'; const tr = document.createElement('tr'); tr.className = 'type-'+f.kind.toLowerCase().replace(/[^a-z]/g,''); tr.classList.toggle('selected-row',fileView() && state.selected.has(f.path)); const checkCell = document.createElement('td'); const check = document.createElement('input'); check.type = 'checkbox'; check.checked = state.selected.has(f.path); const refusal = isFile ? driveProtection.refusalReason(f) : null; check.disabled = state.running || state.cleaning || state.browsing || state.operating || !fileView() || !isFile || Boolean(refusal); check.title = refusal || ''; check.setAttribute('aria-label','Select '+f.name); check.onchange = () => {check.checked ? state.selected.add(f.path) : state.selected.delete(f.path); tr.classList.toggle('selected-row',check.checked); selection();}; checkCell.append(check);
-    const nameCell = document.createElement('td'); const content = document.createElement('div'); content.className = 'name-content'; const text = document.createElement('div'); const link = document.createElement('button'); link.className = 'file-link'; link.textContent = f.name; link.title = (isFolder ? 'Explore contents: ' : 'Open folder: ')+f.path; link.disabled=isFolder && (state.running || state.browsing || state.operating); link.onclick = () => isFolder ? explore(f.path) : reveal(f.path); const loc = document.createElement('span'); loc.className = 'file-path'; loc.textContent = f.path; loc.title = f.path; text.append(link,loc); if(isFile && Number.isFinite(f.modified)) {const date=document.createElement('small');date.className='modified-date';date.textContent='Modified '+new Date(f.modified).toLocaleDateString();date.title=new Date(f.modified).toLocaleString();if(f.links>1) {const flag=document.createElement('span');flag.className='link-flag';flag.textContent=f.links+' links';flag.title='This file has '+f.links+' names. Its space is counted once, and recycling one name would free no space, so it cannot be recycled here.';date.append(flag);}const why=driveProtection.protectedReason(f.path);if(why) {const flag=document.createElement('span');flag.className='link-flag';flag.textContent='Protected';flag.title='Protected: '+why+'. It is listed for review but cannot be recycled here.';date.append(flag);}if(f.cloud) {const flag=document.createElement('span');flag.className='cloud-flag';flag.textContent='Cloud only';flag.title='Not stored on this PC. It is listed for review but not counted in on-disk totals, and it cannot be recycled here.';date.append(flag);}text.append(date);} content.append(icon(isFile ? 'file' : isFolder ? 'folder' : 'application','item-icon'),text); nameCell.append(content);
-    const type = document.createElement('td'); type.className = 'kind-pill'; type.textContent = isFile ? f.kind : isFolder ? `${f.files.toLocaleString()} files` : f.publisher || f.kind;
+    const isFile=f.itemType==='file'; const isFolder=f.itemType==='folder'; const isSummary=f.itemType==='summary'; const tr = document.createElement('tr'); tr.className = 'type-'+f.kind.toLowerCase().replace(/[^a-z]/g,''); tr.classList.toggle('selected-row',fileView() && state.selected.has(f.path)); const checkCell = document.createElement('td'); const check = document.createElement('input'); check.type = 'checkbox'; check.checked = state.selected.has(f.path); const refusal = isFile ? driveProtection.refusalReason(f) : null; check.disabled = state.running || state.cleaning || state.browsing || state.operating || !fileView() || !isFile || Boolean(refusal); check.title = refusal || ''; check.setAttribute('aria-label','Select '+f.name); check.onchange = () => {check.checked ? state.selected.add(f.path) : state.selected.delete(f.path); tr.classList.toggle('selected-row',check.checked); selection();}; checkCell.append(check);
+    const nameCell = document.createElement('td'); const content = document.createElement('div'); content.className = 'name-content'; const text = document.createElement('div'); const link = document.createElement('button'); link.className = 'file-link'; link.textContent = f.name; link.title = isSummary ? f.name+'. '+f.note+'. Use Review every file here for the full list.' : (isFolder ? 'Explore contents: ' : 'Open folder: ')+f.path; link.disabled=isSummary || (isFolder && (state.running || state.browsing || state.operating)); link.onclick = () => isFolder ? openFolder(f.path) : reveal(f.path); const loc = document.createElement('span'); loc.className = 'file-path'; loc.textContent = f.path; loc.title = f.path; text.append(link,loc); if(isFile && Number.isFinite(f.modified)) {const date=document.createElement('small');date.className='modified-date';date.textContent='Modified '+new Date(f.modified).toLocaleDateString();date.title=new Date(f.modified).toLocaleString();if(f.links>1) {const flag=document.createElement('span');flag.className='link-flag';flag.textContent=f.links+' links';flag.title='This file has '+f.links+' names. Its space is counted once, and recycling one name would free no space, so it cannot be recycled here.';date.append(flag);}const why=driveProtection.protectedReason(f.path);if(why) {const flag=document.createElement('span');flag.className='link-flag';flag.textContent='Protected';flag.title='Protected: '+why+'. It is listed for review but cannot be recycled here.';date.append(flag);}if(f.cloud) {const flag=document.createElement('span');flag.className='cloud-flag';flag.textContent='Cloud only';flag.title='Not stored on this PC. It is listed for review but not counted in on-disk totals, and it cannot be recycled here.';date.append(flag);}text.append(date);} content.append(icon(isFile || f.summary==='files' ? 'file' : isFolder || f.summary==='folders' ? 'folder' : 'application','item-icon'),text); nameCell.append(content);
+    const type = document.createElement('td'); type.className = 'kind-pill'; type.textContent = isSummary ? f.note : isFile ? f.kind : isFolder ? `${f.files.toLocaleString()} files` : f.publisher || f.kind;
     if (inventoryView() && f.version) {const version = document.createElement('small'); version.textContent = f.version; type.append(version);}
     const bytes = document.createElement('td'); bytes.className = 'file-size'; bytes.textContent = size(f.size);
     if (inventoryView() || f.partial) {const hint = document.createElement('small'); hint.textContent = inventoryView() ? f.sizeSource + (f.inferred ? ' · inferred path' : '') : 'Partial contents'; bytes.append(hint);}
-    const openCell = document.createElement('td'); openCell.className = 'open-col'; const open = document.createElement('button'); open.className = 'folder-button'; open.title = 'Open folder'; open.setAttribute('aria-label','Open folder for '+f.name); open.append(icon('open')); open.onclick = () => reveal(f.path); openCell.append(open); tr.append(checkCell,nameCell,type,bytes,openCell); fragment.append(tr);
+    const openCell = document.createElement('td'); openCell.className = 'open-col'; const open = document.createElement('button'); open.className = 'folder-button'; open.title = 'Open folder'; open.setAttribute('aria-label','Open folder for '+f.name); open.append(icon('open')); open.onclick = () => reveal(f.path); if (!isSummary) openCell.append(open); tr.append(checkCell,nameCell,type,bytes,openCell); fragment.append(tr);
   }
   $('files').replaceChildren(fragment); $('empty').hidden = !!list.length; $('page-info').textContent = list.length ? `${state.page*PAGE+1}–${Math.min((state.page+1)*PAGE,list.length)} of ${list.length.toLocaleString()} ${state.detail ? 'items' : state.view}` : 'No results'; $('previous').disabled = state.page === 0; $('next').disabled = (state.page+1)*PAGE >= list.length;
   if (!list.length) {$('empty').querySelector('h2').textContent = inventoryView() ? state.appLoading ? 'Loading applications…' : 'No '+state.view+' in this view' : state.browsing ? 'Reviewing folder…' : state.detail ? 'No matching items' : state.stats ? state.running ? 'Scanning…' : 'No matching '+state.view : 'No scan results'; $('empty').querySelector('p').textContent = inventoryView() ? state.appError || 'Try another drive or a lower size filter.' : state.detail ? 'This folder is empty, or its direct children do not match your filters.' : state.stats ? 'Try a lower size filter or run a full scan.' : 'Choose a scan mode and scan the selected drive.';}
@@ -86,8 +110,8 @@ function renderFiles() {
 function selection() {
   const chosen = currentFiles().filter(f => state.selected.has(f.path));
   document.body.classList.toggle('has-selection',fileView() && chosen.length>0);
-  $('selected-count').textContent = fileView() ? chosen.length ? `${chosen.length} selected · ${size(chosen.reduce((n,f) => n+f.size,0))}` : 'No files selected' : state.view === 'folders' ? 'Open a folder to review its contents' : state.view==='drivers' ? 'Driver packages are shown for review' : 'Manage installed applications in Windows';
-  $('cleanup-note').textContent = fileView() ? 'Selected files are moved to Recycle Bin after confirmation.' : state.view === 'folders' ? 'Folder sizes reflect this scan’s scope. Folders are not removed by this app.' : state.view==='drivers' ? 'Driver packages cannot be recycled through DriveScope.' : 'Use the Windows uninstaller to remove an application.';
+  $('selected-count').textContent = fileView() ? chosen.length ? `${chosen.length} selected · ${size(chosen.reduce((n,f) => n+f.size,0))}` : 'No files selected' : state.view === 'folders' ? 'Open a folder to review its contents' : state.view === 'map' ? 'Click a tile to open a folder' : state.view==='drivers' ? 'Driver packages are shown for review' : 'Manage installed applications in Windows';
+  $('cleanup-note').textContent = fileView() ? 'Selected files are moved to Recycle Bin after confirmation.' : state.view === 'folders' || state.view === 'map' ? 'Folder sizes reflect this scan’s scope. Folders are not removed by this app.' : state.view==='drivers' ? 'Driver packages cannot be recycled through DriveScope.' : 'Use the Windows uninstaller to remove an application.';
   const slice = filtered().slice(state.page*PAGE,(state.page+1)*PAGE).filter(selectable); const n = slice.filter(f => state.selected.has(f.path)).length; $('select-page').checked = slice.length > 0 && n === slice.length; $('select-page').indeterminate = n > 0 && n < slice.length; $('trash').disabled = state.running || state.cleaning || state.browsing || state.operating || !chosen.length || !fileView();
 }
 function renderStats() {const s = state.stats; $('large-bytes').textContent = s ? size(s.largeBytes) : '—'; $('large-count').textContent = s ? `${s.largeCount.toLocaleString()} files > 200 MB` : 'More than 200 MB'; $('file-count').textContent = s ? s.files.toLocaleString() : '—'; $('folders').textContent = s ? `${s.folders.toLocaleString()} folders · ${size(s.bytes)}` : 'No scan yet';}
@@ -95,7 +119,7 @@ window.driveScope.progress(data => {
   if (data.error) {state.running = false; state.stopping = false; $('activity').hidden = true; $('status').textContent = 'Scan failed'; notice(data.error); drawDrives(); renderFiles(); return;}
   // A "light" tick carries only counters; keep the lists from the last full update so nothing blinks away.
   if (data.light) {state.stats = {...state.stats, ...data}; delete state.stats.light;}
-  else {state.stats = data; state.results = data.results || []; state.folderResults = data.folderResults || []; state.applications = data.applications || [];state.drivers=data.drivers || [];state.unlocatedDrivers=data.unlocatedDrivers || 0; state.unlocated = data.unlocated || 0; state.appLoading = false; state.appError = data.inventoryError || '';}
+  else {state.stats = data; if (data.tree) {state.tree = driveTree.expand(data.tree); state.node = null; delete data.tree;} state.results = data.results || []; state.folderResults = data.folderResults || []; state.applications = data.applications || [];state.drivers=data.drivers || [];state.unlocatedDrivers=data.unlocatedDrivers || 0; state.unlocated = data.unlocated || 0; state.appLoading = false; state.appError = data.inventoryError || '';}
   state.paused = Boolean(data.paused) && !data.done;
   renderStats();
   const seconds = Math.floor(data.elapsed/1000); $('elapsed').textContent = `${Math.floor(seconds/60)}m ${seconds%60}s`;
@@ -165,7 +189,7 @@ $('show-log').onclick = async () => {try {await window.driveScope.showCleanupLog
 $('dismiss-result').onclick = hideCleanupResult;
 $('scan').onclick = async () => {
   if (state.running || state.browsing) {state.stopping = true; controls(); try {await window.driveScope.cancel();} catch(e) {notice(e.message); state.stopping = false; controls();} return;}
-  if (!state.drive) return; state.detail=null;state.trail=[];state.running = true; state.stopping = false; state.paused = false; state.stats = null; state.bin = null; hideCleanupResult(); state.results = []; state.folderResults = []; state.selected.clear(); state.page = 0; $('breakdown').hidden = true; $('activity').classList.remove('paused'); $('activity').hidden = false; $('status').textContent = `Starting ${state.mode} scan…`; renderStats(); renderFiles(); drawDrives();
+  if (!state.drive) return; state.detail=null;state.trail=[];state.running = true; state.stopping = false; state.paused = false; state.stats = null; state.bin = null; state.tree = null; state.node = null; hideCleanupResult(); state.results = []; state.folderResults = []; state.selected.clear(); state.page = 0; $('breakdown').hidden = true; $('activity').classList.remove('paused'); $('activity').hidden = false; $('status').textContent = `Starting ${state.mode} scan…`; renderStats(); renderFiles(); drawDrives();
   try {await window.driveScope.start({root:state.drive.root,scope:state.scope || state.drive.root,mode:state.mode});} catch(e) {state.running = false; $('activity').hidden = true; notice(e.message); drawDrives(); renderFiles();}
 };
 $('pause').onclick = async () => {
@@ -189,7 +213,7 @@ $('trash').onclick = async () => {
       if(state.detail) {state.detail.children=state.detail.children.filter(f=>!removed.has(f.path)).map(f=>({...f,partial:true}));state.detail.cancelled=true;}
       if (state.stats) {state.stats.largeBytes -= removedFiles.reduce((n,f)=>n+f.size,0); state.stats.largeCount -= removedFiles.length; renderStats();}
       // Recycle Bin keeps the bytes on the drive; preserve measured sizes as historical scan data.
-      if (removed.size) {state.folderResults = state.folderResults.map(f => ({...f, partial:true})); state.applications = state.applications.map(a => a.sizeSource === 'Scanned folder' ? {...a,sizeSource:'Previous scan'} : a);}
+      if (removed.size) {state.folderResults = state.folderResults.map(f => ({...f, partial:true})); if (state.tree) for (const n of state.tree.nodes) n.partial = true; state.applications = state.applications.map(a => a.sizeSource === 'Scanned folder' ? {...a,sizeSource:'Previous scan'} : a);}
       showCleanupResult(result);
       if (result.summary?.after?.bin) {state.bin = result.summary.after.bin; renderBreakdown();}
       state.drives = await window.driveScope.drives(); state.drive = state.drives.find(d=>d.root === state.drive.root) || state.drive; capacity();
@@ -202,9 +226,11 @@ function extraControls() {
   for(const b of document.querySelectorAll('#exclusion-list button,#breadcrumbs button')) b.disabled=busy;
   for(const v of views) $('view-'+v).disabled=state.browsing || state.operating;
   $('export').textContent=state.selected.size ? 'Export selected CSV' : 'Export view CSV';
-  $('browse-scope').hidden=state.view!=='folders' || !!state.detail || !state.stats;
+  $('browse-scope').hidden=state.view!=='folders' || !!state.detail || treeMode() || !state.stats;
+  $('review-folder').disabled=busy;
   $('browse-scope').disabled=busy;
-  $('export').disabled=busy || (!filtered().length && !state.selected.size) || !(state.stats || state.detail);
+  $('export').disabled=busy || (!filtered().length && !state.selected.size) || !(state.stats || state.detail) || treeMode() || mapView();
+  $('minimum').disabled=treeMode();
 }
 function configureExtras() {
   $('age-control').hidden=!fileView();
@@ -213,8 +239,18 @@ function configureExtras() {
   $('size-heading').textContent=$('sort').value==='size' ? 'Size ↓' : 'Size';
   $('scan-scope-note').textContent=state.stats ? `Scanned: ${state.stats.scope || state.drive?.root} · ${state.stats.mode || state.mode} · ${(state.stats.exclusions || []).length} exclusions${state.stats.engine==='native' ? ' · fast scanner' : state.stats.engineNote ? ' · '+state.stats.engineNote : ''}` : '';
   $('scan-scope-note').title=$('scan-scope-note').textContent;
-  $('breadcrumbs').hidden=!state.detail; $('folder-details').hidden=!state.detail;
+  const inTree=!state.detail && !!state.tree && (treeMode() || mapView());
+  $('breadcrumbs').hidden=!state.detail && !inTree; $('folder-details').hidden=!state.detail && !inTree; $('review-folder').hidden=!inTree;
   $('breadcrumbs').replaceChildren();
+  if(inTree) {
+    const x=state.tree, at=state.node ?? 0, here=x.nodes[at];
+    if(treeMode()) {const back=document.createElement('button');back.className='small-button';back.textContent='All folders';back.onclick=()=>leaveNode();$('breadcrumbs').append(back);}
+    const way=driveTree.trail(x,at);
+    for(const [k,i] of way.entries()) {const b=document.createElement('button');b.className='small-button';b.textContent=i===0 ? x.nodes[0].path : x.nodes[i].name;b.title=x.nodes[i].path;b.setAttribute('aria-current',k===way.length-1?'location':'false');b.onclick=()=>openNode(i);$('breadcrumbs').append(b);}
+    const small=driveTree.leftOut(x,at);
+    $('folder-title').textContent=here.path;
+    $('folder-summary').textContent=`${size(here.size)} · ${here.files.toLocaleString()} files in nested contents · ${size(here.direct)} in its own files · ${here.children.length.toLocaleString()} subfolders shown${small>0 ? ' · '+size(small)+' in smaller folders' : ''} · ${here.partial ? 'Partial contents' : 'From the scan'}`;
+  }
   if(state.detail) {
     const back=document.createElement('button');back.className='small-button';back.textContent='All folders';back.onclick=()=>leaveFolder();$('breadcrumbs').append(back);
     for(const [i,p] of state.trail.entries()) {const b=document.createElement('button');b.className='small-button';b.textContent=p.split(/[\\/]/).filter(Boolean).at(-1) || p;b.title=p;b.setAttribute('aria-current',i===state.trail.length-1?'location':'false');b.onclick=()=>explore(p);$('breadcrumbs').append(b);}
@@ -222,7 +258,29 @@ function configureExtras() {
     $('folder-summary').textContent=`${size(state.detail.bytes)} · ${state.detail.files.toLocaleString()} files in nested contents · ${state.detail.childCount.toLocaleString()} direct children · ${state.detail.cancelled || state.detail.skipped || state.detail.links || state.detail.excluded ? 'Partial contents' : 'Complete'}${state.detail.excluded ? ' · '+state.detail.excluded+' excluded' : ''}${state.detail.skipped ? ' · '+state.detail.skipped+' inaccessible' : ''}${state.detail.links ? ' · '+state.detail.links+' links skipped' : ''}`;
   }
 }
-function leaveFolder() {if(state.browsing || state.operating) return;state.detail=null;state.trail=[];state.selected.clear();state.page=0;$('minimum').value=state.minimum.folders;$('age').value='0';renderFiles();}
+function leaveFolder() {if(state.browsing || state.operating) return;state.detail=null;state.trail=[];state.node=null;state.selected.clear();state.page=0;$('minimum').value=state.minimum.folders;$('age').value='0';renderFiles();}
+// Folder tree navigation: no scan, no waiting; everything comes from the tree the finished scan sent.
+function openNode(i) {if(state.browsing || state.operating || !state.tree || !state.tree.nodes[i]) return;state.node=i;state.page=0;state.selected.clear();$('search').value='';renderFiles();}
+function leaveNode() {if(state.browsing || state.operating) return;state.node=null;state.page=0;state.selected.clear();$('search').value='';renderFiles();}
+// A folder in a list: from the tree if the scan has it, otherwise a new scan of just that folder.
+function openFolder(p) {const i=!state.detail && state.tree ? driveTree.lookup(state.tree,p) : undefined;if(i!==undefined) openNode(i);else explore(p);}
+// The exact list of every file in the folder shown (the old way of opening a folder): a scan of that folder alone.
+async function reviewFolder() {
+  const p=state.tree?.nodes[state.node ?? 0]?.path;if(!p || state.browsing || state.operating) return;
+  if(state.view==='map') view('folders');
+  await explore(p);
+}
+function renderMap() {
+  const box=$('map'), note=$('map-note');
+  if(!state.tree) {box.replaceChildren();box.setAttribute('aria-label','Folder map');note.textContent=state.running ? 'The map appears when the scan finishes.' : state.stats?.done ? 'This scan has no folder map: only a Full scan of a drive or folder makes one. Run a Full scan.' : 'Run a Full scan to see a map of this drive.';return;}
+  // Online-only files are not stored on this PC, so they take no space on the map.
+  const at=state.node ?? 0, level=driveTreemap.tiles(state.tree,at,{files:nodeFiles(at).filter(f=>!f.cloud)});
+  box.setAttribute('aria-label','Folder map of '+state.tree.nodes[at].path);
+  const {drawn,omitted}=driveMap.render(box,level,{format:size,onOpen:i=>{openNode(i);$('map').focus({preventScroll:true});},onReveal:reveal});
+  note.textContent=level.items.length ? `${drawn.toLocaleString()} tile${drawn===1 ? '' : 's'} for ${size(level.total)}. Folders under ${size(state.tree.minSize)} are grouped as smaller folders.${omitted ? ` ${omitted.toLocaleString()} more ${omitted===1 ? 'is' : 'are'} too small to draw: the Folders tab lists ${omitted===1 ? 'it' : 'them'}.` : ''}` : 'This folder has no files in the scan.';
+}
+new ResizeObserver(() => {if(mapView() && state.tree) requestAnimationFrame(renderMap);}).observe($('map'));
+$('review-folder').onclick=reviewFolder;
 async function explore(p) {
   if(state.running || state.browsing || state.cleaning || state.operating) return;
   state.browsing=true;state.stopping=false;state.selected.clear();$('activity').hidden=false;$('status').textContent='Reviewing folder…';drawDrives();renderFiles();
@@ -265,8 +323,8 @@ async function pickFolder(exclusion) {
 }
 $('choose-folder').onclick=()=>pickFolder(false);$('add-exclusion').onclick=()=>pickFolder(true);
 $('reset-scope').onclick=()=>{state.scope=null;renderSettings();};
-$('open-current-folder').onclick=()=>reveal(state.detail.scope);
-$('browse-scope').onclick=()=>explore(state.stats.scope);
+$('open-current-folder').onclick=()=>reveal(state.detail ? state.detail.scope : state.tree.nodes[state.node ?? 0].path);
+$('browse-scope').onclick=()=>state.tree ? openNode(0) : explore(state.stats.scope);
 $('export').onclick=async()=>{
   const rows=filtered();const selected=source().filter(f=>state.selected.has(f.path));
   state.operating=true;controls();drawDrives();

@@ -48,10 +48,10 @@ async function stampIdentity(rows, metadataFS) {
   }));
 }
 
-async function scanNative({root, mode, home = null, exclusions = [], browse = false, applications = [], minSize = 200 * 1024 ** 2 + 1, folderMinSize = 10 * 1024 ** 2, quickRoots = [], threads, nativePath, engineNote = '', onProgress = () => {}, cancelled = () => false, paused = () => false, metadataFS = metadata}) {
+async function scanNative({root, mode, home = null, exclusions = [], browse = false, tree = false, treeMinSize, treeCap, applications = [], minSize = 200 * 1024 ** 2 + 1, folderMinSize = 10 * 1024 ** 2, quickRoots = [], threads, nativePath, engineNote = '', onProgress = () => {}, cancelled = () => false, paused = () => false, metadataFS = metadata}) {
   root = path.resolve(root);
   if (!['quick', 'full'].includes(mode)) throw new Error('Unknown scan mode');
-  const request = {root, mode, home, quickRoots, browse, minSize, folderMinSize, threads,
+  const request = {root, mode, home, quickRoots, browse, tree, treeMinSize, treeCap, minSize, folderMinSize, threads,
     exclusions: exclusions.map(e => path.resolve(e)),
     appPaths: applications.filter(a => a.path).map(a => path.resolve(a.path))};
   const child = spawn(nativePath, [], {stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true});
@@ -78,6 +78,7 @@ async function scanNative({root, mode, home = null, exclusions = [], browse = fa
     const apps = mergeApplications(applications, measured);
     return {...base, categories: msg.categories, results, folderResults, folderCount: msg.folderCount, applications: apps.filter(a => !a.isDriver), drivers: apps.filter(a => a.isDriver),
       ...(msg.done ? {extensions: msg.extensions, extensionCount: msg.extensionCount} : {}),
+      ...(msg.done && msg.tree ? {tree: msg.tree} : {}),
       ...(browse && msg.done ? {children: sortRows(msg.children), childCount: msg.childCount} : {})};
   };
 

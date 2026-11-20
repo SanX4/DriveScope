@@ -10,6 +10,7 @@ const {within, directoryIn, reportCSV} = require('./features');
 const {refusalReason,validateRecycle,createReport} = require('./file-actions');
 const {binInfo,checkBin} = require('./recycle-bin');
 const {openJournal} = require('./cleanup-journal');
+const {expand: expandTree, paths: treePaths} = require('./folder-tree');
 const {readExclusions,withExclusions} = require('./settings-store');
 const run = promisify(execFile);
 let win, active, knownDrives = [], knownFiles = new Map(), knownFolders = new Set(), appFolders = new Set(), busy = false, inventoryPromise;
@@ -102,13 +103,15 @@ ipcMain.handle('start', async (_, config) => {
   let worker;
   applications = applications.filter(a => a.path && within(scope,a.path) && !exclusions.some(e=>within(e,a.path)));
   const wholeDrive = scope === path.resolve(config.root);
-  try {worker = new Worker(workerPath(), {workerData: {root: scope, mode: config.mode, home: wholeDrive ? os.homedir() : null, quickRoots: wholeDrive ? windowsKnownFolders() : [], exclusions, applications, nativePath: nativePath(), engine: engineChoice()}});} catch(e) {active = null; throw e;}
+  try {worker = new Worker(workerPath(), {workerData: {root: scope, mode: config.mode, tree: config.mode === 'full', home: wholeDrive ? os.homedir() : null, quickRoots: wholeDrive ? windowsKnownFolders() : [], exclusions, applications, nativePath: nativePath(), engine: engineChoice()}});} catch(e) {active = null; throw e;}
   job.worker = worker;
   if (job.cancelled) worker.postMessage('cancel');
   worker.on('message', data => {
     if(data.results) snapshot = {...data,drive:config.root};
     if (data.results) {knownFiles = new Map(data.results.map(f => [f.path, f]));}
     if (data.folderResults) knownFolders = new Set(data.folderResults.map(f => f.path));
+    // Folders in the scan's tree can be opened in Explorer and reviewed, like the largest-folders list.
+    if (data.tree) {const x = expandTree(data.tree); if (x) for (const p of treePaths(x)) knownFolders.add(p);}
     if (inventoryError) data.inventoryError = inventoryError;
     data.unlocated = unlocated;data.unlocatedDrivers=unlocatedDrivers;
     // A helper that dies mid-scan is not trusted again this session; the next scan uses the JS scanner.
