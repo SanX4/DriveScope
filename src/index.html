@@ -45,6 +45,7 @@
       <span id="view-indicator" class="segment-indicator" aria-hidden="true"></span>
       <button id="view-files" role="tab" aria-selected="true" aria-controls="results-body" tabindex="0">Files<span id="count-files">0</span></button>
       <button id="view-folders" role="tab" aria-selected="false" aria-controls="results-body" tabindex="-1">Folders<span id="count-folders">0</span></button>
+      <button id="view-map" role="tab" aria-selected="false" aria-controls="results-body" tabindex="-1">Map</button>
       <button id="view-applications" role="tab" aria-selected="false" aria-controls="results-body" tabindex="-1">Applications<span id="count-applications">0</span></button>
       <button id="view-drivers" role="tab" aria-selected="false" aria-controls="results-body" tabindex="-1">Drivers<span id="count-drivers">0</span></button>
     </div>
@@ -53,9 +54,10 @@
       <button id="browse-scope" class="small-button" hidden>Explore scan folder</button>
       <div class="review-controls"><label id="age-control">Modified<select id="age" aria-label="Filter by modification date"><option value="0">Any time</option><option value="6">Older than 6 months</option><option value="12">Older than 12 months</option></select></label><label>Sort<select id="sort" aria-label="Sort results"><option value="size">Largest first</option><option value="size-smallest">Smallest first</option><option value="name-asc">Name A–Z</option><option value="name-desc">Name Z–A</option><option value="modified-oldest">Oldest modified first</option><option value="modified-newest">Newest modified first</option></select></label><span id="scan-scope-note"></span></div>
       <nav id="breadcrumbs" class="breadcrumbs" aria-label="Folder location" hidden></nav>
-      <section id="folder-details" class="folder-details" aria-label="Selected folder details" hidden><div><strong id="folder-title"></strong><p id="folder-summary" role="status"></p></div><button id="open-current-folder" class="small-button">Open in Explorer</button></section>
+      <section id="folder-details" class="folder-details" aria-label="Selected folder details" hidden><div><strong id="folder-title"></strong><p id="folder-summary" role="status"></p></div><button id="open-current-folder" class="small-button">Open in Explorer</button><button id="review-folder" class="small-button" hidden>Review every file here</button></section>
     </div>
     <div id="results-body" role="tabpanel" aria-labelledby="view-files">
+      <div id="map-panel" class="map-panel" hidden><div id="map" class="treemap" role="group" aria-label="Folder map" tabindex="-1"></div><p id="map-note" class="results-note"></p></div>
       <div class="table-wrap"><table id="results-table"><thead><tr><th class="check-col"><input id="select-page" type="checkbox" aria-label="Select visible files" disabled></th><th id="name-heading">Name / location</th><th id="type-heading">Type</th><th class="size-col" id="size-heading">Size ↓</th><th class="open-col"><span class="sr-only">Open folder</span></th></tr></thead><tbody id="files"></tbody></table></div>
       <div id="empty" class="empty"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h7l2 2h9v11H3zM3 7V4h7l2 3"/></svg><h2>No scan results</h2><p>Choose a scan mode and scan the selected drive.</p></div>
       <div class="result-footer"><span id="page-info">No scan results yet</span><div><button id="previous" class="small-button" disabled aria-label="Previous page">Previous</button><button id="next" class="small-button" disabled aria-label="Next page">Next</button></div></div>
@@ -69,5 +71,5 @@
   <p class="scan-details">Scans one drive at a time. Inaccessible items and links are skipped.</p>
   <div id="notice" role="alert" hidden><span id="notice-text"></span><button id="dismiss-notice" aria-label="Dismiss notification">×</button></div>
 </main>
-<script src="motion.js"></script><script src="filters.js"></script><script src="breakdown.js"></script><script src="protection.js"></script><script src="renderer.js"></script>
+<script src="motion.js"></script><script src="filters.js"></script><script src="breakdown.js"></script><script src="protection.js"></script><script src="folder-tree.js"></script><script src="treemap.js"></script><script src="map-view.js"></script><script src="renderer.js"></script>
 </body></html>

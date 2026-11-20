@@ -243,3 +243,25 @@ input[type=checkbox] { width: 13px; height: 13px; accent-color: #bfd5fa; cursor:
 @media(max-width:850px) { .breakdown { grid-template-columns: 1fr; gap: 20px; padding: 18px; } }
 @media(prefers-reduced-motion:reduce) { .types .bar i { transition: none !important; } }
 @media(prefers-contrast:more) { .breakdown { border-color: #77859a; } .types .bar { background: #4b5566; } .types .bar i { background: #d3dbea; } .breakdown .muted,.types .amount,#reconcile dt { color: #d3dbea; } }
+/* Folder map: one level of the scan's folder tree as tiles sized by space. */
+.map-mode .toolbar, .map-mode .review-controls, .map-mode .table-wrap, .map-mode #empty, .map-mode .result-footer { display: none; }
+.map-panel { padding: 14px 23px 22px; }
+.map-panel[hidden] { display: none; }
+.treemap { position: relative; width: 100%; height: clamp(320px, 56vh, 600px); border-radius: 10px; overflow: hidden; background: #111318; border: 1px solid var(--line); }
+.treemap:focus { outline: none; }
+.tile { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 2px; padding: 8px 10px; border: 0; border-radius: 6px; color: var(--text); font: inherit; font-size: .75rem; text-align: left; overflow: hidden; }
+.tile-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.tile-size { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .6875rem; font-variant-numeric: tabular-nums; opacity: .85; }
+button.tile { cursor: pointer; }
+button.tile:hover { filter: brightness(1.18); }
+button.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; z-index: 1; }
+.tile-c0 { background: #2f4f86; } .tile-c1 { background: #2d6a6a; } .tile-c2 { background: #5a4a8c; }
+.tile-c3 { background: #7a4a62; } .tile-c4 { background: #6a5a2c; } .tile-c5 { background: #3f6b3f; }
+.tile-file { background: #46526b; }
+.tile-files { background: #3a3f4a; }
+.tile-rest, .tile-more { background: repeating-linear-gradient(45deg, #23262e, #23262e 6px, #2a2e37 6px, #2a2e37 12px); color: var(--muted); }
+/* A folder whose contents were not read in full also gets a dashed edge, so the meaning is not carried by colour alone. */
+.tile-partial { outline: 1px dashed rgba(255,255,255,.55); outline-offset: -4px; }
+@media(prefers-reduced-motion:no-preference) { button.tile { transition: filter .12s ease-out; } }
+@media(max-width:850px) { .treemap { height: clamp(280px, 60vh, 520px); } .map-panel { padding-inline: 12px; } }
+@media(prefers-contrast:more) { .tile { border: 1px solid #fff; } .tile-size { opacity: 1; } .treemap { border-color: #77859a; } }

@@ -192,6 +192,100 @@ test('two names of one file in one folder: both engines pick the one listed firs
   }
 });
 
+// ---- folder tree (instant drill-down and the map) ----
+const {expand, leftOut} = require('../src/folder-tree');
+const treeRows = (result, root) => {
+  const x = expand(result.tree);
+  assert.ok(x, 'the tree is well formed');
+  assert.equal(x.nodes[0].path, root, 'row 0 is the scan root, named by its full path');
+  return x;
+};
+// Folder path -> the numbers the tree carries; what both engines must agree on.
+const treeFacts = x => Object.fromEntries(x.nodes.map(n => [n.path, [n.size, n.files, n.direct, n.partial]]));
+// With nothing pruned, a folder's bytes are its own files plus its subfolders'.
+function assertWhole(x, result) {
+  for (const n of x.nodes) assert.equal(n.size, n.direct + n.children.reduce((s, c) => s + x.nodes[c].size, 0), `${n.path}: size = own files + subfolders`);
+  assert.equal(x.nodes[0].size, result.bytes, 'the root carries every counted byte');
+  assert.equal(x.nodes[0].files, result.files);
+}
+
+test('the folder tree is identical in both engines, with hardlinks, a junction and an exclusion', {skip}, async t => {
+  // The name whose folder sorts first (a/b/c) is also the deepest, so a scan meets another name first and has to move the bytes.
+  const root = await tree(t, [...FILES, ['m/sub/deeper/leaf.bin', 64], ['a/b/c/data.pak', 5000]]);
+  await fs.mkdir(path.join(root, 'z'));
+  await fs.link(path.join(root, 'a/b/c/data.pak'), path.join(root, 'z/data-link.pak'));
+  await fs.mkdir(path.join(root, 'Pictures/links'));
+  await fs.link(path.join(root, 'a/b/c/data.pak'), path.join(root, 'Pictures/links/again.pak'));
+  await fs.symlink(path.join(root, 'hidden'), path.join(root, 'Downloads', 'junction'), 'junction');
+  const [js, native] = await both(root, {mode: 'full', tree: true, treeMinSize: 0, exclusions: [path.join(root, 'Documents')]});
+  const [a, b] = [treeRows(js, root), treeRows(native, root)];
+  assert.deepEqual(treeFacts(b), treeFacts(a), 'same folders with the same sizes, file counts, own-file bytes and partial flags');
+  assert.equal(native.tree.folders, js.tree.folders);
+  assertWhole(a, js); assertWhole(b, native);
+  // The shared hardlinked file is counted once, under the folder whose path sorts first, and its own-file bytes went with it.
+  const at = p => b.nodes[b.byPath.get(p.toLowerCase())];
+  assert.equal(at(path.join(root, 'a/b/c')).direct, 5000, 'the folder that sorts first carries the bytes');
+  assert.equal(at(path.join(root, 'a')).size, 5000);
+  assert.equal(at(path.join(root, 'z')).direct, 0); assert.equal(at(path.join(root, 'z')).size, 0);
+  assert.equal(at(path.join(root, 'Pictures/links')).size, 0);
+  assert.equal(b.nodes[0].partial, true, 'an exclusion makes the folders above it partial');
+  assert.equal(at(path.join(root, 'Documents')), undefined, 'an excluded folder is not in the tree');
+});
+
+test('folders below the size floor are left out, and their bytes stay in the parent', {skip}, async t => {
+  const root = await tree(t, []);
+  const sparse = async (name, bytes) => {await fs.mkdir(path.dirname(path.join(root, name)), {recursive: true}); const f = await fs.open(path.join(root, name), 'wx'); await f.truncate(bytes); await f.close();};
+  const MiB = 1024 ** 2;
+  await sparse('big/inner/data.bin', 3 * MiB); await sparse('big/small/x.bin', 100); await sparse('big/own.bin', 2 * MiB);
+  await sparse('tiny/a.bin', 10); await sparse('exactly/f.bin', MiB); await sparse('almost/f.bin', MiB - 1);
+  const [js, native] = await both(root, {mode: 'full', tree: true});
+  for (const [label, result] of [['js', js], ['native', native]]) {
+    const x = treeRows(result, root);
+    assert.equal(result.tree.minSize, MiB, `${label}: the floor is 1 MiB for a small drive`);
+    assert.deepEqual(x.nodes.map(n => path.relative(root, n.path)).sort(), ['', 'big', path.join('big', 'inner'), 'exactly'], `${label}: only folders of at least 1 MiB are kept`);
+    const big = x.nodes[x.byPath.get(path.join(root, 'big').toLowerCase())];
+    assert.equal(big.size, 5 * MiB + 100); assert.equal(big.direct, 2 * MiB);
+    assert.equal(leftOut(x, big.index), 100, `${label}: the small subfolder's bytes are what the tree leaves out`);
+    assert.equal(x.nodes[0].size, result.bytes);
+  }
+  assert.deepEqual(treeFacts(expand(native.tree)), treeFacts(expand(js.tree)));
+});
+
+test('the tree is capped without splitting equal sizes, and a kept folder always has its parents', {skip}, async t => {
+  const root = await tree(t, [['p/q/a.bin', 40], ['p/q/b/c.bin', 40], ['p/d.bin', 30], ['e/x.bin', 25], ['f/x.bin', 25], ['g/x.bin', 25], ['h/x.bin', 5]]);
+  for (const cap of [2, 3, 4, 5, 9]) {
+    const [js, native] = await both(root, {mode: 'full', tree: true, treeMinSize: 0, treeCap: cap});
+    const [a, b] = [treeRows(js, root), treeRows(native, root)];
+    assert.deepEqual(treeFacts(b), treeFacts(a), `cap ${cap}: same folders in both engines`);
+    assert.ok(a.nodes.length <= cap, `cap ${cap}: at most ${cap} folders, got ${a.nodes.length}`);
+    for (const n of a.nodes.slice(1)) assert.ok(a.nodes[n.parent], `cap ${cap}: ${n.name} has its parent`);
+  }
+  // Sizes: p 110, q 80, b 40, e/f/g 25, h 5. With room for four folders the root and three more fit, but the next two
+  // are tied at 25, so neither is kept (nothing is picked by name or timing).
+  const [js] = await both(root, {mode: 'full', tree: true, treeMinSize: 0, treeCap: 4});
+  assert.deepEqual(treeRows(js, root).nodes.map(n => path.basename(n.path)).slice(1).sort(), ['b', 'p', 'q']);
+});
+
+test('quick scans and scans that did not ask send no tree', {skip}, async t => {
+  const root = await tree(t, FILES);
+  const [quickJs, quickNative] = await both(root, {mode: 'quick', tree: true});
+  const [plainJs, plainNative] = await both(root, {mode: 'full'});
+  for (const result of [quickJs, quickNative, plainJs, plainNative]) assert.equal('tree' in result, false);
+});
+
+test('a scan that is stopped still sends a well-formed tree', {skip}, async t => {
+  const root = await tree(t, FILES);
+  const [js, native] = await Promise.all([jsScan({root, mode: 'full', tree: true, cancelled: () => true}), scanNative({root, mode: 'full', tree: true, nativePath, cancelled: () => true})]);
+  for (const result of [js, native]) {
+    const x = expand(result.tree);
+    assert.ok(x && x.nodes.length >= 1);
+    assert.equal(x.nodes[0].path, root);
+  }
+  // Stopped before it began, the JavaScript scanner has read nothing, so its root is partial. The helper may already
+  // have finished a tiny tree when the stop reaches it, so only the JavaScript result is held to that.
+  assert.equal(expand(js.tree).nodes[0].partial, true);
+});
+
 test('browse folder rows follow hardlink attribution in both engines', {skip}, async t => {
   const root = await tree(t, [['m/big.bin', 500], ['n/small.txt', 3]]);
   await fs.mkdir(path.join(root, 'a'));

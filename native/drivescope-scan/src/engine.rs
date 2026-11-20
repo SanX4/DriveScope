@@ -20,6 +20,10 @@ const SHARDS: usize = 64;
 const LIGHT_MS: u128 = 700;
 const FULL_MS: u128 = 3000;
 const KINDS: [&str; 5] = ["Video", "Archives", "Images", "Audio", "Other"];
+/// The folder tree sent with a finished full scan (see `build_tree`): at most this many folders, each at least
+/// TREE_FLOOR bytes. Same numbers and rules as `src/scanner.js`.
+const TREE_CAP: usize = 20_000;
+const TREE_FLOOR: u64 = 1024 * 1024;
 
 #[derive(Default)]
 pub struct Controls {
@@ -35,6 +39,12 @@ pub struct Request {
     pub exclusions: Vec<String>,
     pub app_paths: HashSet<String>,
     pub browse: bool,
+    /// Send the pruned folder tree with the final message (full scans only).
+    pub tree: bool,
+    /// Overrides the tree's size floor (tests keep every folder with 0).
+    pub tree_min_size: Option<u64>,
+    /// Overrides the tree's folder cap (tests use a handful instead of TREE_CAP).
+    pub tree_cap: usize,
     pub min_size: u64,
     pub folder_min_size: u64,
     pub threads: usize,
@@ -64,6 +74,9 @@ impl Request {
             exclusions: list("exclusions").into_iter().map(|e| e.to_lowercase()).collect(),
             app_paths: list("appPaths").into_iter().map(|e| e.to_lowercase()).collect(),
             browse: v.get("browse").and_then(Value::as_bool).unwrap_or(false),
+            tree: v.get("tree").and_then(Value::as_bool).unwrap_or(false) && mode == "full",
+            tree_min_size: v.get("treeMinSize").and_then(Value::as_f64).map(|n| n.max(0.0) as u64),
+            tree_cap: number("treeCap", TREE_CAP as u64).max(1) as usize,
             min_size: number("minSize", 200 * 1024 * 1024 + 1),
             folder_min_size: number("folderMinSize", 10 * 1024 * 1024),
             threads: number("threads", (cpus * 2).clamp(8, 16) as u64).clamp(1, 64) as usize,
@@ -203,7 +216,10 @@ fn path_cmp(a: &str, b: &str) -> Cmp {
 struct Node {
     path: String,
     parent: Option<Arc<Node>>,
+    /// Bytes of the whole subtree once the folder is finished.
     size: AtomicU64,
+    /// Bytes of the folder's own files (not its subfolders'); moves with hardlink attribution like `size` does.
+    direct: AtomicU64,
     files: AtomicU64,
     /// One for the node's own listing plus one per unfinished child directory.
     pending: AtomicUsize,
@@ -213,7 +229,7 @@ struct Node {
 }
 impl Node {
     fn new(path: String, parent: Option<Arc<Node>>, shallow: bool, is_root: bool) -> Arc<Node> {
-        Arc::new(Node { path, parent, size: AtomicU64::new(0), files: AtomicU64::new(0), pending: AtomicUsize::new(1), incomplete: AtomicBool::new(shallow), shallow, is_root })
+        Arc::new(Node { path, parent, size: AtomicU64::new(0), direct: AtomicU64::new(0), files: AtomicU64::new(0), pending: AtomicUsize::new(1), incomplete: AtomicBool::new(shallow), shallow, is_root })
     }
     fn mark(&self) {
         self.incomplete.store(true, Relaxed);
@@ -541,6 +557,7 @@ fn process(sh: &Shared, node: &Arc<Node>, local: &mut Local) -> Vec<Arc<Node>> {
     }
     node.files.fetch_add(files, Relaxed);
     node.size.fetch_add(bytes, Relaxed);
+    node.direct.fetch_add(bytes, Relaxed);
     sh.files.fetch_add(files, Relaxed);
     sh.bytes.fetch_add(bytes, Relaxed);
     sh.large_count.fetch_add(large_count, Relaxed);
@@ -582,7 +599,7 @@ fn worker(sh: &Shared) {
         };
         let Some(node) = node else { break };
         let kids = process(sh, &node, &mut local);
-        if sh.dedupe {
+        if keeps_nodes(sh) {
             retained.extend(kids.iter().cloned());
         }
         if !kids.is_empty() {
@@ -705,6 +722,8 @@ fn resolve_hardlinks(sh: &Shared) {
             let (s0, sc) = (m.counted, m.to.size);
             remove_from_chain(&m.from, s0);
             add_to_chain(&m.to.node, sc);
+            saturating_sub(&m.from.direct, s0);
+            m.to.node.direct.fetch_add(sc, Relaxed);
             shift(&sh.bytes, s0, sc);
             shift(&sh.hardlink_bytes, sc, s0);
             shift(&sh.allocated_bytes, old_allocated, m.to.allocated);
@@ -748,6 +767,44 @@ fn resolve_hardlinks(sh: &Shared) {
     for node in sh.nodes.lock().unwrap_or_else(|e| e.into_inner()).iter() {
         sh.record(node);
     }
+}
+
+/// Folder nodes are kept until the end where file IDs are tracked (hardlink attribution) and when the folder tree was asked for.
+fn keeps_nodes(sh: &Shared) -> bool {
+    sh.dedupe || sh.req.tree
+}
+
+// ---------- folder tree ----------
+/// The pruned folder tree, as flat rows `[parent index, name, size, files, own-files bytes, partial (0/1)]` (row 0 is the
+/// scan root, named by its full path; parents come before children). It keeps folders of at least TREE_FLOOR bytes, at
+/// most TREE_CAP of them. When the cap bites, only folders strictly larger
+/// than the first one that did not fit are kept: that needs no tie-break between equal sizes, so this and the JavaScript
+/// scanner keep the same folders, and a kept folder's parents (never smaller than it) are always kept as well.
+fn build_tree(sh: &Shared) -> Value {
+    let nodes = sh.nodes.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(top) = nodes.iter().find(|n| n.is_root) else { return Value::Null };
+    let floor = sh.req.tree_min_size.unwrap_or(TREE_FLOOR);
+    let candidates: Vec<&Arc<Node>> = nodes.iter().filter(|n| !n.is_root && n.size.load(Relaxed) >= floor).collect();
+    let mut cut: Option<u64> = None;
+    let cap = sh.req.tree_cap;
+    if candidates.len() + 1 > cap {
+        let mut sizes: Vec<u64> = candidates.iter().map(|n| n.size.load(Relaxed)).collect();
+        sizes.sort_unstable_by(|a, b| b.cmp(a));
+        cut = Some(sizes[cap - 1]);
+    }
+    let mut kept: Vec<&Arc<Node>> = candidates.into_iter().filter(|n| cut.map_or(true, |c| n.size.load(Relaxed) > c)).collect();
+    // A folder's path is always longer than its parent's, so this puts parents first.
+    kept.sort_by(|a, b| a.path.len().cmp(&b.path.len()).then_with(|| a.path.cmp(&b.path)));
+    let row = |parent: i64, name: String, n: &Arc<Node>| json!([parent, name, n.size.load(Relaxed), n.files.load(Relaxed), n.direct.load(Relaxed), u8::from(n.incomplete.load(Relaxed))]);
+    let mut index: HashMap<*const Node, usize> = HashMap::new();
+    index.insert(Arc::as_ptr(top), 0);
+    let mut rows = vec![row(-1, top.path.clone(), top)];
+    for n in kept {
+        let Some(&parent) = n.parent.as_ref().and_then(|p| index.get(&Arc::as_ptr(p))) else { continue };
+        index.insert(Arc::as_ptr(n), rows.len());
+        rows.push(row(parent as i64, basename(&n.path), n));
+    }
+    json!({"nodes": rows, "minSize": floor, "folders": nodes.len()})
 }
 
 // ---------- progress output ----------
@@ -805,6 +862,9 @@ fn message(sh: &Shared, elapsed_ms: u128, paused: bool, done: bool, light: bool)
         let (extensions, distinct) = top_extensions(&local);
         object.insert("extensions".into(), Value::Array(extensions));
         object.insert("extensionCount".into(), json!(distinct));
+        if sh.req.tree {
+            object.insert("tree".into(), build_tree(sh));
+        }
         if sh.req.browse {
             // Each heap holds the largest rows of its kind, so the largest of the union come from their union.
             let mut merged: TopN<Value> = TopN::new(LIMIT);
@@ -883,7 +943,7 @@ pub fn run(req: Request, controls: Arc<Controls>) -> i32 {
             seeds.push(Node::new(dir, None, false, false));
         }
     }
-    if sh.dedupe {
+    if keeps_nodes(&sh) {
         sh.nodes.lock().unwrap_or_else(|e| e.into_inner()).extend(seeds.iter().cloned());
     }
     {
