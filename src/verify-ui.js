@@ -338,6 +338,82 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell}) {
       await waitFor('state.stats?.done===true && !state.running');
       await evaluate('view("files");');
     } finally {await fs.rm(mapRoot,{recursive:true,force:true});}
+    // Scan history: the second scan of a folder is compared with the first, a scan of another folder is not, and
+    // "Clear history" forgets them. Real scans, real history file; only the two-click confirmation is driven by clicks.
+    const historyRoot=await fs.mkdtemp(path.join(os.homedir(),'DriveScope-history-'));
+    try {
+      const MiB=1024**2,historyFile=path.join(app.getPath('userData'),'scan-history.json');
+      await fs.rm(historyFile,{force:true});   // the verification profile persists between runs: start from the default (remembering on, nothing stored)
+      const put=async(name,bytes)=>{const p=path.join(historyRoot,name);await fs.mkdir(path.dirname(p),{recursive:true});const fd=await fs.open(p,'w');await fd.truncate(bytes);await fd.close();};
+      await put('Media/film.bin',20*MiB);await put('Games/pak.bin',30*MiB);await put('Docs/report.bin',12*MiB);
+      addTestDrive(historyRoot,[]);
+      win.setSize(1280,1000);await settle();
+      await evaluate(`state.detail=null;state.trail=[];view("files");choose({root:${JSON.stringify(historyRoot)},label:'Test drive',free:1024**3,total:2*1024**3});`);await waitFor('!state.operating');
+      assert.equal(await evaluate('state.scope'),null,'A new drive starts with no scan folder');
+      const texts=selector=>evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})].map(e=>e.textContent)`);
+      const scanAgain=async()=>{await evaluate('document.getElementById("full").click();document.getElementById("scan").click();');await waitFor('state.stats?.done===true && !state.running');await waitFor('!document.getElementById("history").hidden');};
+      await scanAgain();
+      assert.equal(await evaluate('document.getElementById("since").children.length'),0,'The first scan has nothing to compare with');
+      assert.equal(await evaluate('document.getElementById("since-folders").hidden'),true);
+      assert.match(await evaluate('document.getElementById("since-note").textContent'),/first Full scan of the whole drive.*nothing to compare/);
+      assert.equal((await texts('#past li')).length,1);
+      assert.ok((await texts('#past .when'))[0].endsWith('· this scan'));
+      // Media grows by 15 MiB, Games shrinks by 20, Fresh appears (25), Docs stays: 62 MiB becomes 82.
+      await put('Media/more.bin',15*MiB);await fs.truncate(path.join(historyRoot,'Games','pak.bin'),10*MiB);await put('Fresh/new.bin',25*MiB);
+      await scanAgain();
+      const since=await texts('#since dt, #since dd');
+      assert.deepEqual(since.slice(0,2),['Data found by the scan','+20.0 MB · now 82.0 MB'],'Total change since the first scan');
+      assert.equal(since[2],'Files');assert.equal(since[3],'+2 · now 5');
+      assert.ok(since.includes('Free space on the drive'),'Free space then and now is compared');
+      const grew=await texts('#grew li'),shrank=await texts('#shrank li');
+      assert.ok(grew.some(t=>t.startsWith('Media+15.0 MB')&&t.includes('20.0 MB → 35.0 MB')),'Media grew by exactly 15 MB: '+grew.join(' | '));
+      assert.ok(grew.some(t=>t.startsWith('Fresh')&&t.includes('at least +15.0 MB')&&t.includes('new among the largest folders')),'A folder new to the list is a lower bound: '+grew.join(' | '));
+      assert.ok(shrank.some(t=>t.startsWith('Games−20.0 MB')&&t.includes('30.0 MB → 10.0 MB')),'Games shrank by exactly 20 MB: '+shrank.join(' | '));
+      assert.ok(!grew.concat(shrank).some(t=>t.startsWith('Docs')),'An unchanged folder is not listed');
+      assert.match(await evaluate('document.getElementById("since-note").textContent'),/Compared with the Full scan of the whole drive of /);
+      assert.equal((await texts('#past li')).length,2);
+      assert.ok((await texts('#past .when'))[0].endsWith('· this scan')&&!(await texts('#past .when'))[1].endsWith('· this scan'));
+      assert.equal(await evaluate('document.getElementById("clear-history").disabled'),false);
+      await settle();await fs.writeFile(path.join(shots,'DriveScope-history.png'),(await win.webContents.capturePage()).toPNG());
+      win.setSize(780,760);await settle();assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth'),'The history panel fits narrow windows');
+      win.setSize(1280,1000);await settle();
+      // A scan of another folder is only compared with scans of that folder.
+      await evaluate(`state.running=true;state.stats=null;window.driveScope.start({root:${JSON.stringify(historyRoot)},scope:${JSON.stringify(path.join(historyRoot,'Media'))},mode:'full'});`);
+      await waitFor('state.stats?.done===true && !state.running');await waitFor('!document.getElementById("history").hidden && document.querySelectorAll("#past li").length===3');
+      assert.match(await evaluate('document.getElementById("since-note").textContent'),/first Full scan of .*Media.*nothing to compare/,'A scan of a folder is not compared with scans of the whole drive');
+      assert.equal(await evaluate('document.getElementById("since").children.length'),0);
+      // The history is on disk, per volume, and nothing but finished scans of this volume are in it.
+      const stored=JSON.parse(await fs.readFile(historyFile,'utf8'));
+      assert.equal(stored.volumes[historyRoot].entries.length,3);
+      assert.ok(stored.volumes[historyRoot].entries.every(e=>e.top.length<=200&&e.at>0));
+      assert.equal((await fs.readdir(path.dirname(historyFile))).filter(n=>n.startsWith('scan-history.json.')).length,0,'No temporary or damaged history files are left');
+      // Clear history takes two clicks, then forgets this drive's history.
+      await evaluate('document.getElementById("clear-history").click();');
+      assert.equal(await evaluate('document.getElementById("clear-history").textContent'),'Click again to clear');
+      assert.equal((await evaluate(`window.driveScope.history(${JSON.stringify(historyRoot)})`)).entries.length,3,'The first click does not delete anything');
+      await evaluate('document.getElementById("clear-history").click();');await waitFor('document.getElementById("history").hidden');
+      assert.equal((await evaluate(`window.driveScope.history(${JSON.stringify(historyRoot)})`)).entries.length,0);
+      assert.equal(JSON.parse(await fs.readFile(historyFile,'utf8')).volumes[historyRoot],undefined,'Cleared history is gone from disk');
+      assert.match(await evaluate('document.getElementById("notice-text").textContent'),/Scan history cleared for this drive \(3 scans\)/);
+      assert.ok(await evaluate(`window.driveScope.history("Z:\\\\not-a-drive").then(()=>false,()=>true)`),'History is only available for known drives');
+      await evaluate('document.getElementById("dismiss-notice").click();');
+      // The choice not to remember scans is made in the scan settings, is kept on disk, and stops new scans being stored.
+      const enabledNow=()=>evaluate('window.driveScope.historyEnabled()');
+      assert.equal(await enabledNow(),true,'Remembering scans is on by default');
+      assert.equal(await evaluate('document.getElementById("remember-scans").checked'),true);
+      await evaluate('document.getElementById("remember-scans").click();');for(let i=0;i<40&&await enabledNow();i++) await delay(50);
+      assert.equal(await enabledNow(),false,'Switching it off is stored');
+      assert.equal(JSON.parse(await fs.readFile(historyFile,'utf8')).enabled,false);
+      await evaluate('view("files");document.getElementById("full").click();document.getElementById("scan").click();');await waitFor('state.stats?.done===true && !state.running');
+      const off=await evaluate(`window.driveScope.history(${JSON.stringify(historyRoot)})`);
+      assert.equal(off.enabled,false);assert.equal(off.current,null,'A scan made while it is off is not remembered');assert.equal(off.entries.length,0);
+      assert.equal(await evaluate('document.getElementById("history").hidden'),true,'With nothing remembered the history block stays away');
+      await evaluate('document.getElementById("remember-scans").click();');for(let i=0;i<40&&!await enabledNow();i++) await delay(50);
+      assert.equal(await enabledNow(),true);
+      await scanAgain();
+      assert.match(await evaluate('document.getElementById("since-note").textContent'),/first Full scan of the whole drive.*nothing to compare/,'After clearing, the next scan starts a new history');
+      assert.equal((await texts('#past li')).length,1);
+    } finally {await fs.rm(historyRoot,{recursive:true,force:true});await fs.rm(path.join(app.getPath('userData'),'scan-history.json'),{force:true});}
     // Main-process cleanup checks run on disposable files outside protected AppData.
     const cleanupRoot=await fs.mkdtemp(path.join(os.homedir(),'DriveScope-verification-'));
     const messageBox=dialog.showMessageBox,trashItem=shell.trashItem,saveDialog=dialog.showSaveDialog;
@@ -417,7 +493,7 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell}) {
       await evaluate('document.getElementById("dismiss-result").click();');assert.equal(await evaluate('document.getElementById("cleanup-result").hidden'),true);
       assert.ok((await fs.stat(repo)).isFile() && (await fs.stat(linked)).isFile(),'Protected and hardlinked files were never touched');
     } finally {dialog.showMessageBox=messageBox;shell.trashItem=trashItem;if(oneDrive===undefined) delete process.env.OneDrive;else process.env.OneDrive=oneDrive;await fs.rm(cardRoot,{recursive:true,force:true});}
-    console.log('UI verification passed: scan and browse workflows, filters, exports, accessibility, layouts, cancelled/denied cleanup, changed-file rejection, protected and hardlinked rows, cleanup result card and journal, folder tree drill-down and map, and exclusive report creation. Native dialogs and recycle calls are simulated; scan traversal and file preservation checks are real.');
+    console.log('UI verification passed: scan and browse workflows, filters, exports, accessibility, layouts, cancelled/denied cleanup, changed-file rejection, protected and hardlinked rows, cleanup result card and journal, folder tree drill-down and map, scan history and comparison, and exclusive report creation. Native dialogs and recycle calls are simulated; scan traversal and file preservation checks are real.');
   } finally {await fs.rm(root,{recursive:true,force:true});}
 }
 module.exports = {verifyUI};
