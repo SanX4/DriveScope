@@ -5,7 +5,7 @@ const os = require('node:os');
 const {execFile} = require('node:child_process');
 const {promisify} = require('node:util');
 const {Worker} = require('node:worker_threads');
-const {inventory, onDrive} = require('./applications');
+const {inventory, onDrive, markMissing} = require('./applications');
 const {within, directoryIn, reportCSV} = require('./features');
 const {refusalReason,validateRecycle,createReport} = require('./file-actions');
 const {binInfo,checkBin} = require('./recycle-bin');
@@ -52,7 +52,7 @@ const getInventory = () => inventoryPromise ||= inventory().catch(e => {inventor
 async function appsFor(root) {
   if (!knownDrives.some(d => d.root === root)) throw new Error('Choose an available drive.');
   const all = testApplications.has(root) ? testApplications.get(root) : await getInventory();
-  const apps = onDrive(all, root);
+  const apps = await markMissing(onDrive(all, root));
   appFolders = new Set(apps.map(a => a.path));
   return {apps:apps.filter(a=>!a.isDriver),drivers:apps.filter(a=>a.isDriver),unlocated:all.filter(a=>!a.path && !a.isDriver).length,unlocatedDrivers:all.filter(a=>!a.path && a.isDriver).length};
 }

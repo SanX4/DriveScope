@@ -151,7 +151,7 @@ input[type=checkbox] { width: 13px; height: 13px; accent-color: #bfd5fa; cursor:
 .file-size { text-align: right; font-size: .6875rem; font-weight: 550; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .file-size small { display: block; font-weight: 400; color: #acb7ca; font-size: .5625rem; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; }
 .folder-button { display: inline-flex; align-items: center; border: 1px solid transparent; border-radius: 7px; padding: 7px; background: none; color: #aebdd5; }
-.folder-button:hover { background: #34445c; color: #e2ecfe; }
+.folder-button:hover:enabled { background: #34445c; color: #e2ecfe; }
 .folder-button svg { width: 14px; height: 14px; }
 .empty { text-align: center; padding: 44px 20px 48px; }
 .empty>svg { width: 34px; height: 34px; color: #a7bbda; background: #273344; padding: 6px; border-radius: 9px; margin-bottom: 12px; }
@@ -255,6 +255,8 @@ input[type=checkbox] { width: 13px; height: 13px; accent-color: #bfd5fa; cursor:
 #clear-history { margin: 12px 0 0; }
 .remember { display: flex; align-items: center; gap: 8px; font-size: .75rem; }
 @media(prefers-contrast:more) { #since dt, .history h3, .changes .detail, .past .amount, .past .what { color: #d3dbea; } }
+.missing-flag { display: inline-block; padding: 1px 6px; border-radius: 6px; background: #3a2f1c; color: var(--warn); font-size: .5625rem; }
+.folder-button:disabled { opacity: .35; cursor: default; }
 .cloud-flag, .link-flag { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 6px; background: #263147; color: #c7d3e8; font-size: .5625rem; }
 @media(max-width:850px) { .breakdown { grid-template-columns: 1fr; gap: 20px; padding: 18px; } }
 @media(prefers-reduced-motion:reduce) { .types .bar i { transition: none !important; } }
