@@ -239,6 +239,22 @@ input[type=checkbox] { width: 13px; height: 13px; accent-color: #bfd5fa; cursor:
 .types .bar i { display: block; height: 100%; background: #8aa4cc; border-radius: 3px; transform-origin: left; }
 .types .rest .bar i { background: #5a6372; }
 .types .amount { color: var(--muted); }
+/* Scan history: what changed since the last comparable scan, and the earlier scans. */
+#since { margin: 0; display: grid; grid-template-columns: 1fr auto; gap: 8px 16px; font-size: .75rem; font-variant-numeric: tabular-nums; }
+#since dt { color: var(--muted); }
+#since dd { margin: 0; text-align: right; }
+.since-folders { margin-top: 16px; display: grid; gap: 14px; }
+.since-folders[hidden] { display: none; }
+.history h3 { margin: 0 0 8px; font-size: .6875rem; font-weight: 600; color: var(--muted); }
+.changes, .past { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: .6875rem; font-variant-numeric: tabular-nums; }
+.changes li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; }
+.changes .name, .past .what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.changes .detail, .past .amount, .past .what { color: var(--muted); }
+.changes .detail, .past .amount { grid-column: 1 / -1; }
+.past li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; }
+#clear-history { margin: 12px 0 0; }
+.remember { display: flex; align-items: center; gap: 8px; font-size: .75rem; }
+@media(prefers-contrast:more) { #since dt, .history h3, .changes .detail, .past .amount, .past .what { color: #d3dbea; } }
 .cloud-flag, .link-flag { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 6px; background: #263147; color: #c7d3e8; font-size: .5625rem; }
 @media(max-width:850px) { .breakdown { grid-template-columns: 1fr; gap: 20px; padding: 18px; } }
 @media(prefers-reduced-motion:reduce) { .types .bar i { transition: none !important; } }

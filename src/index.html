@@ -32,11 +32,28 @@
   </section>
   <div class="scan-status"><span id="status" role="status" aria-live="polite">Choose a drive, then start a scan.</span><span id="elapsed">Not scanned</span></div>
   <div id="activity" class="activity" hidden><div></div></div>
-  <details class="scan-scope" id="scan-settings"><summary>Scan scope & exclusions</summary><div class="scope-content"><div class="scope-row"><div><span class="eyebrow">Scan location</span><p id="scope-path">Entire selected drive</p></div><button id="choose-folder" class="small-button">Choose folder</button><button id="reset-scope" class="small-button" hidden>Entire drive</button></div><p class="muted">Quick scan checks the chosen folder’s direct files and standard personal folders. Full scan includes its accessible subfolders.</p><div class="scope-row"><span>Excluded folders <small id="exclusion-count">0</small></span><button id="add-exclusion" class="small-button">Add exclusion</button></div><ul id="exclusion-list" class="exclusion-list"></ul><p class="muted">Exclusions are saved on this computer for each drive. Changes apply to the next scan.</p></div></details>
+  <details class="scan-scope" id="scan-settings"><summary>Scan scope & exclusions</summary><div class="scope-content"><div class="scope-row"><div><span class="eyebrow">Scan location</span><p id="scope-path">Entire selected drive</p></div><button id="choose-folder" class="small-button">Choose folder</button><button id="reset-scope" class="small-button" hidden>Entire drive</button></div><p class="muted">Quick scan checks the chosen folder’s direct files and standard personal folders. Full scan includes its accessible subfolders.</p><div class="scope-row"><span>Excluded folders <small id="exclusion-count">0</small></span><button id="add-exclusion" class="small-button">Add exclusion</button></div><ul id="exclusion-list" class="exclusion-list"></ul><p class="muted">Exclusions are saved on this computer for each drive. Changes apply to the next scan.</p><div class="scope-row"><label class="remember"><input type="checkbox" id="remember-scans" checked> Remember finished scans on this PC</label></div><p class="muted">Keeps a summary of each finished scan, with folder names, so the next scan can show what changed. The newest 20 per drive stay on this PC and are never uploaded. Turning this off does not delete what is already kept: use Clear history under the scan results.</p></div></details>
   </section>
   <section id="breakdown" class="breakdown" aria-label="Where the space went" hidden>
     <div id="reconcile-block"><h2>Where the space went</h2><dl id="reconcile"></dl><p id="reconcile-note" class="muted"></p></div>
     <div><h2>File types</h2><ol id="types" class="types"></ol><p id="types-note" class="muted"></p></div>
+  </section>
+  <section id="history" class="breakdown history" aria-label="Scan history" hidden>
+    <div id="since-block">
+      <h2>Since the last scan</h2>
+      <dl id="since"></dl>
+      <div id="since-folders" class="since-folders">
+        <div id="grew-block"><h3>Grew most</h3><ol id="grew" class="changes"></ol></div>
+        <div id="shrank-block"><h3>Shrank most</h3><ol id="shrank" class="changes"></ol></div>
+      </div>
+      <p id="since-note" class="muted"></p>
+    </div>
+    <div>
+      <h2>Earlier scans</h2>
+      <ol id="past" class="past"></ol>
+      <p id="past-note" class="muted" aria-live="polite"></p>
+      <button id="clear-history" class="small-button" type="button">Clear history</button>
+    </div>
   </section>
   <section class="results-panel" aria-label="Storage results">
     <div class="results-chrome">

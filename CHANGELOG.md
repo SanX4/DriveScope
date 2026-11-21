@@ -4,6 +4,28 @@ User-facing notes. Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Scan history and "Since the last scan"
+
+- **DriveScope now remembers finished scans.** Each finished scan (not one you stopped, and not a failed one) adds a
+  short summary to a history kept on this PC: the newest 20 per drive, told apart by volume serial number, so a USB
+  drive that gets another letter keeps its own history and never shows another drive's.
+- **Since the last scan.** After a scan, a new block compares it with the newest earlier scan of the same folder and the
+  same mode (a whole-drive Full scan with whole-drive Full scans, a scan of one folder with scans of that folder). It
+  shows the change in data found, files, space on disk, and the used and free space Windows reported, and lists the
+  folders that grew and shrank most, with before and after sizes. It says when the excluded folders were not the
+  same, because that changes the figures. The first scan of a kind says there is nothing to compare yet.
+- **Folders that appear or disappear from the list are not guessed at.** The comparison covers each scan's 200 largest
+  folders. A folder that is in only one of the two lists is shown as "new among the largest folders" or "no longer
+  among the largest folders" with a lower bound ("at least"), measured against the smallest folder the other scan
+  kept; a folder whose bound says nothing is left out.
+- **Earlier scans** lists up to 20 scans (date, folder and mode, data found, free space then).
+- **It is optional.** **Remember finished scans on this PC** in *Scan scope & exclusions* (on by default) stops new
+  scans being stored. It does not delete what is already kept, and a damaged history file does not switch it back on.
+- **It stays on this PC.** `scan-history.json` in DriveScope's app-data folder holds folder paths, so **Clear history**
+  (two clicks, no dialog) removes one drive's summaries, and nothing is uploaded. The file is written through a
+  temporary file and a rename; a damaged file is kept as `scan-history.json.bad` and history starts again instead of
+  failing. If a summary cannot be written the block says so and the scan itself is unaffected.
+
 ### Folder tree, instant drill-down and a map
 
 - **Opening a folder no longer starts a scan.** A finished Full scan now carries the folder tree it already built

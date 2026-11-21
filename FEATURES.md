@@ -25,4 +25,4 @@ Version 1.3 implements the first four additions below: folder drill-down with on
 
 **A restrained preview panel.** File properties, path copy and previews for selected safe formats could reduce trips to Explorer. Keep untrusted HTML/scripts out of the app's privileged renderer; use a sandboxed preview and bounded file reads.
 
-The next suggested addition is saved scan comparisons; the first four steps are complete. Keep scanning metadata-only and one drive at a time by default.
+Saved scan comparisons, the previously suggested addition, are implemented in the unreleased build (see "Scan history" in README.md); the first four steps are complete. Keep scanning metadata-only and one drive at a time by default.
