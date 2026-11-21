@@ -32,7 +32,7 @@ function capacity() {if (!state.drive) return; const d = state.drive; const used
 function choose(d) {
   if (state.running || state.cleaning || state.browsing || state.operating) return;
   const changed = state.drive?.root !== d.root; state.drive = d;
-  if (changed) {state.results = []; state.folderResults = []; state.applications = [];state.drivers=[];state.unlocatedDrivers=0; state.stats = null; state.bin = null; state.tree = null; state.node = null; hideCleanupResult(); $('breakdown').hidden = true; state.selected.clear(); state.page = 0; state.appError = ''; state.scope=null;state.detail=null;state.trail=[]; loadSettings(d.root); $('status').textContent = 'Ready to scan ' + d.root; $('elapsed').textContent = 'Not scanned'; renderStats(); loadApplications(d.root);}
+  if (changed) {state.results = []; state.folderResults = []; state.applications = [];state.drivers=[];state.unlocatedDrivers=0; state.stats = null; state.bin = null; state.tree = null; state.node = null; hideCleanupResult(); $('breakdown').hidden = true; hideHistory(); state.selected.clear(); state.page = 0; state.appError = ''; state.scope=null;state.detail=null;state.trail=[]; loadSettings(d.root); $('status').textContent = 'Ready to scan ' + d.root; $('elapsed').textContent = 'Not scanned'; renderStats(); loadApplications(d.root);}
   capacity(); drawDrives(); renderFiles();
 }
 async function loadApplications(root) {
@@ -123,7 +123,7 @@ window.driveScope.progress(data => {
   state.paused = Boolean(data.paused) && !data.done;
   renderStats();
   const seconds = Math.floor(data.elapsed/1000); $('elapsed').textContent = `${Math.floor(seconds/60)}m ${seconds%60}s`;
-  if (data.done) {state.running = false; state.stopping = false; state.paused = false; $('activity').hidden = true; $('status').textContent = `${data.cancelled ? 'Stopped · partial results' : 'Scan complete'} · ${data.skipped.toLocaleString()} inaccessible · ${data.links.toLocaleString()} links skipped${data.hardlinks ? ' · '+data.hardlinks.toLocaleString()+' hardlink names counted once' : ''}`; drawDrives(); renderBreakdown(); if (!data.cancelled) refreshBin();}
+  if (data.done) {state.running = false; state.stopping = false; state.paused = false; $('activity').hidden = true; $('status').textContent = `${data.cancelled ? 'Stopped · partial results' : 'Scan complete'} · ${data.skipped.toLocaleString()} inaccessible · ${data.links.toLocaleString()} links skipped${data.hardlinks ? ' · '+data.hardlinks.toLocaleString()+' hardlink names counted once' : ''}`; drawDrives(); renderBreakdown(); if (!data.cancelled) {refreshBin(); refreshHistory();}}
   else if (state.paused) {$('status').textContent = 'Paused · '+data.current; $('status').title = data.current; $('activity').classList.add('paused');}
   else {$('activity').classList.remove('paused'); $('status').textContent = 'Scanning '+data.current; $('status').title = data.current;}
   if (data.light) {controls(); return;}
@@ -164,6 +164,87 @@ async function refreshBin() {
     state.bin = bin; renderBreakdown();
   } catch {}
 }
+// "Since the last scan" and the list of earlier scans. The summaries are made and kept by the main process.
+function hideHistory() {$('history').hidden = true; resetClearHistory();}
+const when = at => new Date(at).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'});
+const signed = n => n > 0 ? '+' + size(n) : n < 0 ? '−' + size(-n) : 'no change';
+const signedCount = n => n > 0 ? '+' + n.toLocaleString() : n < 0 ? '−' + (-n).toLocaleString() : 'no change';
+const scanKind = e => `${e.mode === 'full' ? 'Full' : 'Quick'} scan of ${e.whole ? 'the whole drive' : e.scope}`;
+function changeItem(r) {
+  const li = document.createElement('li'), cut = Math.max(r.path.lastIndexOf('\\'), r.path.lastIndexOf('/'));
+  const name = document.createElement('span'); name.className = 'name'; name.textContent = r.path.slice(cut + 1) || r.path; name.title = r.path;
+  const amount = document.createElement('span'); amount.className = 'amount'; amount.textContent = (r.atLeast ? 'at least ' : '') + signed(r.delta);
+  const detail = document.createElement('span'); detail.className = 'detail';
+  detail.textContent = (r.status === 'new' ? 'new among the largest folders' : r.status === 'dropped' ? 'no longer among the largest folders' : `${size(r.before)} → ${size(r.after)}`) + (r.partial ? ' · not fully read' : '');
+  li.append(name, amount, detail); return li;
+}
+function renderHistory(h) {
+  const box = $('history'), c = h.comparison, now = h.current;
+  if (!now && !h.entries.length) {box.hidden = true; return;}
+  box.hidden = false;
+  $('since-block').hidden = !now;
+  if (now) {
+    const rows = [];
+    if (c) {
+      rows.push(['Data found by the scan', `${signed(c.bytes)} · now ${size(now.bytes)}`], ['Files', `${signedCount(c.files)} · now ${now.files.toLocaleString()}`]);
+      if (c.allocated != null) rows.push(['Space those files occupy on disk', signed(c.allocated)]);
+      if (c.used != null) rows.push(['Used on the drive (Windows)', signed(c.used)]);
+      if (c.free != null) rows.push(['Free space on the drive', `${signed(c.free)} · now ${size(now.free)}`]);
+    }
+    $('since').replaceChildren(...rows.flatMap(([label, value]) => {const dt = document.createElement('dt'); dt.textContent = label; const dd = document.createElement('dd'); dd.textContent = value; return [dt, dd];}));
+    $('since-folders').hidden = !c || !(c.growing.length || c.shrinking.length);
+    $('grew-block').hidden = !c || !c.growing.length; $('shrank-block').hidden = !c || !c.shrinking.length;
+    $('grew').replaceChildren(...(c ? c.growing : []).map(changeItem)); $('shrank').replaceChildren(...(c ? c.shrinking : []).map(changeItem));
+    const notes = [];
+    if (c) {
+      notes.push(`Compared with the ${scanKind(h.previous)} of ${when(c.since)}.`, 'Folder changes cover the 200 largest folders of each scan, and nested folders overlap.');
+      if (!c.growing.length && !c.shrinking.length) notes.push('No folder among them changed in size.');
+      if (!c.sameExclusions) notes.push('The excluded folders are not the same as in that scan, which can change the figures.');
+    } else notes.push(`This is the first ${scanKind(now)} that DriveScope has on record for this drive, so there is nothing to compare it with yet.`);
+    if (!h.saved) notes.push(`This scan could not be added to the history${h.saveError ? ' (' + h.saveError + ')' : ''}, so the next scan cannot be compared with it.`);
+    $('since-note').textContent = notes.join(' ');
+  }
+  $('past').replaceChildren(...h.entries.map(e => {
+    const li = document.createElement('li'), date = document.createElement('span'); date.className = 'when'; date.textContent = when(e.at) + (now && e.at === now.at ? ' · this scan' : '');
+    const what = document.createElement('span'); what.className = 'what'; what.textContent = scanKind(e); what.title = e.scope;
+    const amount = document.createElement('span'); amount.className = 'amount'; amount.textContent = `${size(e.bytes)} scanned` + (Number.isFinite(e.free) ? ` · ${size(e.free)} free` : '');
+    li.append(date, what, amount); return li;
+  }));
+  $('remember-scans').checked = h.enabled !== false;
+  const pastNote = `${h.entries.length.toLocaleString()} scan${h.entries.length === 1 ? '' : 's'} on record for this drive (the newest 20 are kept). They stay on this PC and include folder names.${h.enabled === false ? ' New scans are not being remembered (see Scan scope & exclusions).' : ''}`;
+  $('past-note').textContent = pastNote; $('past-note').dataset.text = pastNote; resetClearHistory();
+  $('clear-history').disabled = !h.entries.length;
+}
+async function refreshHistory() {
+  const root = state.drive?.root, stats = state.stats;
+  if (!root || !stats?.done || stats.cancelled) return;
+  try {
+    const h = await window.driveScope.history(root);
+    if (state.drive?.root !== root || state.stats !== stats) return;
+    renderHistory(h);
+  } catch {}
+}
+// Remembering finished scans is on unless switched off here, before or after any scan. Turning it off keeps what is already stored.
+window.driveScope.historyEnabled().then(on => {$('remember-scans').checked = on;}).catch(() => {});
+$('remember-scans').onchange = async () => {
+  const box = $('remember-scans'), wanted = box.checked;
+  try {box.checked = await window.driveScope.setHistoryEnabled(wanted);}
+  catch(e) {box.checked = !wanted; notice('Could not change this setting: ' + e.message);}
+};
+// Clearing asks twice (the second click within a few seconds) instead of opening a dialog.
+let clearTimer = null;
+function resetClearHistory() {clearTimeout(clearTimer); clearTimer = null; const b = $('clear-history'); b.textContent = 'Clear history'; delete b.dataset.confirm;}
+$('clear-history').onclick = async () => {
+  const b = $('clear-history'), root = state.drive?.root; if (!root) return;
+  if (!b.dataset.confirm) {
+    b.dataset.confirm = '1'; b.textContent = 'Click again to clear';
+    $('past-note').textContent = 'Click Clear history again to remove these summaries from this PC. This cannot be undone.';
+    clearTimer = setTimeout(() => {resetClearHistory(); $('past-note').textContent = $('past-note').dataset.text || '';}, 5000); return;
+  }
+  resetClearHistory();
+  try {const {removed} = await window.driveScope.clearHistory(root); if (state.drive?.root === root) {hideHistory(); notice(`Scan history cleared for this drive (${removed.toLocaleString()} scan${removed === 1 ? '' : 's'}).`);}}
+  catch(e) {notice('Could not clear scan history: ' + e.message);}
+};
 function hideCleanupResult() {$('cleanup-result').hidden = true;}
 // What a cleanup did, in figures: files moved, free space and Recycle Bin size before and after, and anything left behind.
 function showCleanupResult(result) {
@@ -189,7 +270,7 @@ $('show-log').onclick = async () => {try {await window.driveScope.showCleanupLog
 $('dismiss-result').onclick = hideCleanupResult;
 $('scan').onclick = async () => {
   if (state.running || state.browsing) {state.stopping = true; controls(); try {await window.driveScope.cancel();} catch(e) {notice(e.message); state.stopping = false; controls();} return;}
-  if (!state.drive) return; state.detail=null;state.trail=[];state.running = true; state.stopping = false; state.paused = false; state.stats = null; state.bin = null; state.tree = null; state.node = null; hideCleanupResult(); state.results = []; state.folderResults = []; state.selected.clear(); state.page = 0; $('breakdown').hidden = true; $('activity').classList.remove('paused'); $('activity').hidden = false; $('status').textContent = `Starting ${state.mode} scan…`; renderStats(); renderFiles(); drawDrives();
+  if (!state.drive) return; state.detail=null;state.trail=[];state.running = true; state.stopping = false; state.paused = false; state.stats = null; state.bin = null; state.tree = null; state.node = null; hideCleanupResult(); state.results = []; state.folderResults = []; state.selected.clear(); state.page = 0; $('breakdown').hidden = true; hideHistory(); $('activity').classList.remove('paused'); $('activity').hidden = false; $('status').textContent = `Starting ${state.mode} scan…`; renderStats(); renderFiles(); drawDrives();
   try {await window.driveScope.start({root:state.drive.root,scope:state.scope || state.drive.root,mode:state.mode});} catch(e) {state.running = false; $('activity').hidden = true; notice(e.message); drawDrives(); renderFiles();}
 };
 $('pause').onclick = async () => {
