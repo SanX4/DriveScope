@@ -17,5 +17,9 @@ contextBridge.exposeInMainWorld('driveScope', {
   binInfo: root => ipcRenderer.invoke('bin-info', root),
   openRecycleBin: () => ipcRenderer.invoke('open-recycle-bin'),
   showCleanupLog: () => ipcRenderer.invoke('show-cleanup-log'),
+  history: root => ipcRenderer.invoke('history', root),
+  clearHistory: root => ipcRenderer.invoke('clear-history', root),
+  historyEnabled: () => ipcRenderer.invoke('history-enabled'),
+  setHistoryEnabled: enabled => ipcRenderer.invoke('set-history-enabled', Boolean(enabled)),
   progress: fn => {const handler = (_, data) => fn(data); ipcRenderer.on('progress', handler); return () => ipcRenderer.removeListener('progress', handler);}
 });

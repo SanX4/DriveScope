@@ -11,7 +11,9 @@ const {refusalReason,validateRecycle,createReport} = require('./file-actions');
 const {binInfo,checkBin} = require('./recycle-bin');
 const {openJournal} = require('./cleanup-journal');
 const {expand: expandTree, paths: treePaths} = require('./folder-tree');
-const {readExclusions,withExclusions} = require('./settings-store');
+const {settingsKey,readExclusions,withExclusions} = require('./settings-store');
+const {summarize,overview} = require('./scan-history');
+const {createStore} = require('./history-store');
 const run = promisify(execFile);
 let win, active, knownDrives = [], knownFiles = new Map(), knownFolders = new Set(), appFolders = new Set(), busy = false, inventoryPromise;
 const testApplications = new Map();
@@ -63,12 +65,17 @@ if(!verify) {
   if(!primaryInstance) {app.quit();}
   else app.on('second-instance',()=>{if(win && !win.isDestroyed()) {if(win.isMinimized()) win.restore();win.show();win.focus();}});
 }
-async function drives() {
+// The drives Windows lists now, without touching the list the rest of the app has checked paths against.
+async function listDrives() {
   if (process.platform !== 'win32') return [];
   const command = 'Get-CimInstance Win32_LogicalDisk | Where-Object {$_.DriveType -in 2,3} | Select-Object DeviceID,VolumeName,VolumeSerialNumber,Size,FreeSpace,DriveType | ConvertTo-Json -Compress';
   const {stdout} = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], {windowsHide: true, timeout: 20000});
   const raw = JSON.parse(stdout.trim() || '[]');
-  knownDrives = (Array.isArray(raw) ? raw : [raw]).filter(d => Number(d.Size) > 0).map(d => ({root: d.DeviceID + '\\', label: d.VolumeName || (d.DriveType === 2 ? 'Removable drive' : 'Local disk'), serial: typeof d.VolumeSerialNumber === 'string' ? d.VolumeSerialNumber.trim() : '', total: Number(d.Size), free: Number(d.FreeSpace)}));
+  return (Array.isArray(raw) ? raw : [raw]).filter(d => Number(d.Size) > 0).map(d => ({root: d.DeviceID + '\\', label: d.VolumeName || (d.DriveType === 2 ? 'Removable drive' : 'Local disk'), serial: typeof d.VolumeSerialNumber === 'string' ? d.VolumeSerialNumber.trim() : '', total: Number(d.Size), free: Number(d.FreeSpace)}));
+}
+async function drives() {
+  if (process.platform !== 'win32') return [];
+  knownDrives = await listDrives();
   return knownDrives;
 }
 function allowed(p) {if (typeof p !== 'string' || (!knownFiles.has(p) && !detailFiles.has(p))) throw new Error('Choose a file from the current scan.'); return detailFiles.get(p) || knownFiles.get(p);}
@@ -98,6 +105,7 @@ ipcMain.handle('start', async (_, config) => {
   try {scope = await directoryIn(config.root,config.scope || config.root); exclusions = (await settings(config.root)).exclusions; if(exclusions.some(e=>within(e,scope))) throw new Error('This scan folder is excluded. Remove its exclusion first.');}
   catch(e) {active = null; throw e;}
   knownFiles.clear(); knownFolders.clear(); detailFiles.clear(); detailFolders.clear(); detailSnapshot = null; snapshot = null;
+  const seq = ++scanSeq; lastScan = null;
   let applications = [], inventoryError = '', unlocated = 0, unlocatedDrivers=0;
   try {const data = await appsFor(config.root); applications = [...data.apps,...data.drivers]; unlocated = data.unlocated;unlocatedDrivers=data.unlocatedDrivers;} catch(e) {inventoryError = 'Application inventory unavailable: ' + e.message;}
   let worker;
@@ -118,10 +126,44 @@ ipcMain.handle('start', async (_, config) => {
     if (data.error && data.engine === 'native') {nativeFailed = true; data.error += ' The next scan will use the compatibility scanner.';}
     if (!win.isDestroyed()) win.webContents.send('progress', data);
     if (data.done && active === job) active = null;
+    // A finished scan (not a stopped or failed one) is remembered. The history request waits for this to settle.
+    if (data.done && !data.error && !data.cancelled) recording = recording.then(() => recordScan(seq, config.root, data)).catch(() => {});
   });
   worker.on('error', e => {if (active === job) active = null; if (!win.isDestroyed()) win.webContents.send('progress', {error: e.message, done: true});});
   worker.on('exit', code => {if (active === job) {active = null; if (!win.isDestroyed()) win.webContents.send('progress', {done: true, error: `Scanner exited unexpectedly (${code}).`});}});
   return {started: true};
+});
+// Scan history (see scan-history.js): a summary of each finished scan, kept on this PC, newest 20 per volume.
+let historyStore, recording = Promise.resolve(), lastScan = null, scanSeq = 0;
+const history = () => historyStore ||= createStore(path.join(app.getPath('userData'), 'scan-history.json'));
+async function recordScan(seq, root, data) {
+  const known = knownDrives.find(d => d.root === root); if (!known) return;
+  try {if (!(await history().enabled())) return;} catch {return;}   // switched off in the scan settings (or unreadable): nothing is remembered
+  // "Free then" should be free space at the end of this scan, so ask Windows again (the listing may be old), but not for long.
+  let drive = known;
+  try {drive = (await Promise.race([listDrives(), new Promise((_, no) => setTimeout(no, 4000).unref())])).find(d => d.root === root) || known;} catch {}
+  const entry = summarize(data, drive); if (!entry) return;
+  const key = settingsKey(drive), current = {key, entry, saved: false, error: ''};
+  if (seq === scanSeq) lastScan = current;
+  try {const stored = await history().record(key, drive.root, entry); current.entry = stored.entry; current.saved = true;}
+  catch (e) {current.error = e.message;}
+}
+ipcMain.handle('history', async (_, root) => {
+  const drive = available(root); await recording;
+  const key = settingsKey(drive), current = lastScan?.key === key ? lastScan : null;
+  let entries = [], enabled = true; try {entries = await history().read(key); enabled = await history().enabled();} catch {}
+  return {...overview(entries, current?.entry), enabled, saved: Boolean(current?.saved), saveError: current?.error || ''};
+});
+ipcMain.handle('history-enabled', async () => {try {return await history().enabled();} catch {return true;}});
+ipcMain.handle('set-history-enabled', async (_, enabled) => {
+  if (typeof enabled !== 'boolean') throw new Error('Choose on or off.');
+  return history().setEnabled(enabled);
+});
+ipcMain.handle('clear-history', async (_, root) => {
+  const drive = available(root); await recording;
+  const key = settingsKey(drive); const removed = await history().clear(key);
+  if (lastScan?.key === key) lastScan = null;
+  return {removed};
 });
 ipcMain.handle('browse', async (_, p) => {
   if(active || busy) throw new Error('Wait for the current scan or cleanup to finish.');
