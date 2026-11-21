@@ -33,10 +33,21 @@ function onDrive(apps, root) {
   const normalized = key(root);
   return apps.filter(a => a.path && (key(a.path) === normalized || key(a.path).startsWith(normalized.endsWith(path.sep) ? normalized : normalized + path.sep)));
 }
+// Registry entries outlive the folders they describe: a game folder deleted by hand, a drive that was wiped, a Steam
+// library that moved. Marks the entries whose install folder is gone, so they can be labelled instead of passing as
+// installed. Only "no such file or directory" counts: a folder that exists but cannot be read (access denied, as for
+// some Store app folders) is not called missing. `stat` is injectable for tests.
+async function markMissing(apps, stat = fs.lstat) {
+  return Promise.all(apps.map(async a => {
+    if (!a.path) return a;
+    try {await stat(a.path); return a;}
+    catch (e) {return e && (e.code === 'ENOENT' || e.code === 'ENOTDIR') ? {...a, missing: true, sizeSource: `${a.sizeSource} · folder not found`} : a;}
+  }));
+}
 async function inventory() {
   const script = await fs.readFile(path.join(__dirname, 'inventory.ps1'), 'utf8');
   const {stdout} = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {windowsHide: true, timeout: 25000, maxBuffer: 8 * 1024 ** 2});
   const parsed = JSON.parse(stdout.trim() || '[]');
   return normalizeApplications(Array.isArray(parsed) ? parsed : [parsed]);
 }
-module.exports = {inventory, normalizeApplications, onDrive, isDriverPackage};
+module.exports = {inventory, normalizeApplications, onDrive, isDriverPackage, markMissing};
