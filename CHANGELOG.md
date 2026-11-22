@@ -4,6 +4,11 @@ User-facing notes. Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-11-22
+
+Minor release: new capabilities and no breaking changes. Settings and exclusions are read as before; scan history
+starts empty.
+
 ### Applications whose folder is gone
 
 - **Leftover registry entries are labelled.** The Applications tab reads Windows' uninstall entries, which stay behind
