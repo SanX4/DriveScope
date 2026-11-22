@@ -1,6 +1,6 @@
 {
   "appId": "local.drivescope.desktop",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "files": [
     {
       "path": "chrome_100_percent.pak",
@@ -16,7 +16,7 @@
     },
     {
       "path": "DriveScope.exe",
-      "sha256": "04166d41cb7af3bf24598643082aad61dbc00359be7608187a2fbf2f8300e47d"
+      "sha256": "6789deee80fe74dd807e58617e31530b919641c907d256d65efb2b1cb84bfc5a"
     },
     {
       "path": "dxcompiler.dll",
@@ -264,7 +264,7 @@
     },
     {
       "path": "resources/app.asar",
-      "sha256": "767d2701adc0155a059bfdc916438e439c761e52760a1642efee847383b350f1"
+      "sha256": "4c35613cd0acf5a5e49f39aec10e74de47d7faca4b1f6319c745783bb60b41e5"
     },
     {
       "path": "resources/app.asar.unpacked/src/app-measure.js",
@@ -280,11 +280,11 @@
     },
     {
       "path": "resources/app.asar.unpacked/src/filters.js",
-      "sha256": "eb9c7f14a27b4d720a26d582bda12f7201e67967ef932f74719b4be708cd3c50"
+      "sha256": "b8cdd3b719b784c676923b8df77eacb513ee88f596f990a5cba8b2c70642982c"
     },
     {
       "path": "resources/app.asar.unpacked/src/native-engine.js",
-      "sha256": "b533447ee7e10237d84aa0be1597ea83ff4f389fb562af773dfc23507130bbd9"
+      "sha256": "5cfc9f5f48d6612181f5a619893ab553353298068de7c3d5d4c779a21433e244"
     },
     {
       "path": "resources/app.asar.unpacked/src/path-safety.js",
@@ -300,11 +300,11 @@
     },
     {
       "path": "resources/app.asar.unpacked/src/scanner.js",
-      "sha256": "fbf0dd22108c6fd47c74b5476f4d6fd14437fbc677f6001d6404101dabbb88a9"
+      "sha256": "f3056636a10f136abd9873e269460571eabbe0a007d60abba64fe72a40cff551"
     },
     {
       "path": "resources/native/drivescope-scan.exe",
-      "sha256": "20f7f69c24c7cf96124103b3a49ce7a906ae04e7d123a5286162a197048fe2e4"
+      "sha256": "3735ac8b18d9623dc37e6c2765c228107c1ecb8ce24ac6dc10ff5cff1b9de408"
     },
     {
       "path": "resources.pak",

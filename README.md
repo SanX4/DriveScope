@@ -2,6 +2,10 @@
 
 A local, read-only storage inspector for Windows. Licensed under the [Apache License 2.0](LICENSE).
 
+## Version 1.5.0 — safer cleanup, a folder map and scan history
+
+Cleanup is stricter and reports what happened: more places are protected, hardlinked names are refused, the confirmation shows the total size, and a result card gives the free space and Recycle Bin size before and after, backed by a local cleanup log. After a Full scan, folders open at once from the scan's own folder tree, and a new **Map** tab shows them as tiles sized by space. DriveScope remembers finished scans (on this PC only, and optional) and shows what changed since the last scan of the same folder. The Applications tab marks entries whose install folder no longer exists as **Folder not found**. Details are in [CHANGELOG.md](CHANGELOG.md) and under **Scan behavior** below.
+
 ## Version 1.4.0 — faster, truer scanning
 
 Scans run in a native helper that is 10 to 12 times faster on real drives, and the results are more truthful: hardlinked files are counted once under a predictable name, online-only cloud files are counted separately and cannot be recycled, and the space the scan found is set against the space Windows reports used. You can pause and resume a scan, and see the share of space by file type. The original JavaScript scanner remains as an automatic fallback. Details are in [CHANGELOG.md](CHANGELOG.md) and under **Scan behavior** below.
@@ -14,7 +18,7 @@ Identified hardware-driver packages from the Windows installed-package inventory
 
 Every tab supports Largest first, Smallest first, Name A–Z and Name Z–A. Date sorting is offered for file views, where modification dates exist. Sort choices remain selectable during rendering and are retained independently by view.
 
-Use **DriveScope-1.4.0-Setup.exe** for a guided, offline installation on 64-bit Windows. It installs for your Windows account, lets you choose a dedicated DriveScope folder, creates a Start menu entry, and offers an optional desktop shortcut and launch-on-finish checkbox. No Node.js installation is needed. Use Windows Installed Apps to uninstall. **DriveScope-1.4.0-Portable.exe** remains available for running without installation. Both builds share the current user’s existing DriveScope settings.
+Use **DriveScope-1.5.0-Setup.exe** for a guided, offline installation on 64-bit Windows. It installs for your Windows account, lets you choose a dedicated DriveScope folder, creates a Start menu entry, and offers an optional desktop shortcut and launch-on-finish checkbox. No Node.js installation is needed. Use Windows Installed Apps to uninstall. **DriveScope-1.5.0-Portable.exe** remains available for running without installation. Both builds share the current user’s existing DriveScope settings.
 
 Scanning and folder exploration only list folders and read metadata; they do not read file contents, write to scanned files, move or delete files, change attributes, or attempt repairs. Queued directory paths are resolved again before traversal. Links, exclusions and out-of-scope paths are skipped. Cancellation, access failures and worker termination preserve scanned data. Logical size measurements can change if another program changes files while scanning.
 
@@ -26,8 +30,8 @@ The installer requires an empty destination or the recognized registered install
 
 ### Release verification
 
-- `npm test`: 88 tests (four more, which mount discs and virtual disks, are opt-in: `DRIVESCOPE_TEST_ISO=1`, and `DRIVESCOPE_TEST_VHD=1` in an elevated shell) cover hardlink counting, exact file identity, Known Folder quick scans, volume-keyed settings, pause/resume, used-versus-scanned reconciliation, the native helper's read-only source contract and JavaScript-versus-native result parity (the parity tests run only when the helper is built), threshold boundaries, driver classification/separation, sorting, scan invariants, hashes, Windows attributes, directory structure, repeated and custom scans, application measurement, exclusions, cancellation, worker termination, inaccessible/changed/disappeared files, junction replacement, cleanup checks and report collisions. Hashing is done by the test harness, never during normal scans.
-- `npm run verify-ui`: real worker scans and file-preservation checks with simulated native-dialog decisions and recycle calls. Tests cover denied/cancelled cleanup, changed-file rejection, exclusive report creation, views, filters, navigation, accessibility and layouts. No user files are recycled.
+- `npm test`: 154 tests (four more, which mount discs and virtual disks, are opt-in: `DRIVESCOPE_TEST_ISO=1`, and `DRIVESCOPE_TEST_VHD=1` in an elevated shell) cover the protected-place and hardlink rules and the cleanup journal and Recycle Bin check, the folder tree both engines build and the treemap layout, scan history and its file store, the missing-folder label, hardlink counting, exact file identity, Known Folder quick scans, volume-keyed settings, pause/resume, used-versus-scanned reconciliation, the native helper's read-only source contract and JavaScript-versus-native result parity (the parity tests run only when the helper is built), threshold boundaries, driver classification/separation, sorting, scan invariants, hashes, Windows attributes, directory structure, repeated and custom scans, application measurement, exclusions, cancellation, worker termination, inaccessible/changed/disappeared files, junction replacement, cleanup checks and report collisions. Hashing is done by the test harness, never during normal scans.
+- `npm run verify-ui`: real worker scans and file-preservation checks with simulated native-dialog decisions and recycle calls. Tests cover denied/cancelled cleanup, changed-file rejection, protected and hardlinked rows and the cleanup result card, exclusive report creation, views, filters, navigation, the folder map and instant drill-down, scan history and its comparison, the missing-folder label, accessibility and layouts. No user files are recycled.
 - `powershell.exe -NoProfile -File build/verify-installer.ps1 -Workspace <workspace>`: actual install/reinstall/registered older-version upgrade/uninstall checks in a unique disposable directory. Checks both shortcut choices, unrelated file preservation, linked-folder rejection, application-data retention and registry cleanup. It refuses to run over an existing registered installation. Test sentinel directories remain under the workspace for inspection.
 
 The same-version replacement was also tested against the previous actual 1.3.1 installer: installed bytes matched the corrected build, the version stayed 1.3.1, and unrelated files survived update and uninstall. `build/verify-same-version.ps1` records that disposable-install journey.
@@ -74,7 +78,7 @@ A local, dark Windows desktop app for finding large files and reviewing them in 
 
 ## Run
 
-Double-click **DriveScope-1.4.0-Portable.exe** in the `release` folder. No installation, account or Node.js is needed for the packaged app. Windows may show a reputation prompt because this personal build is not code-signed.
+Double-click **DriveScope-1.5.0-Portable.exe** in the `release` folder. No installation, account or Node.js is needed for the packaged app. Windows may show a reputation prompt because this personal build is not code-signed.
 
 Version 1.1.1 adds a custom logo to the portable executable, application executable, app window and sidebar. The original transparent PNG and multi-resolution Windows icon are in `src/assets`. Generation details are in `logo-prompt.txt`. Resource editing is enabled independently of code signing, as described in [electron-builder Windows configuration](https://www.electron.build/v26/docs/win/).
 
