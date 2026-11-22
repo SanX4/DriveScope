@@ -155,7 +155,7 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell}) {
     const skippedFile=await fs.open(path.join(keep,'kept.bin'),'w');await skippedFile.truncate(15*1024**2);await skippedFile.close();
     await fs.utimes(path.join(downloads,'holiday-film.mp4'),new Date('2024-01-01'),new Date('2024-01-01'));
     await fs.symlink(path.join(root,'Documents'),path.join(downloads,'linked'),'junction');
-    addTestDrive(root,[{name:'Media editor',path:downloads,size:999,sizeSource:'Estimated',kind:'Desktop app'},{name:'Media tools',path:downloads,size:888,sizeSource:'Estimated',kind:'Desktop app'},{name:'Sample graphics driver',path:downloads,size:555,sizeSource:'Estimated',kind:'Driver package',isDriver:true,itemType:'driver'},{name:'Sample audio driver',path:nested,size:444,sizeSource:'Estimated',kind:'Driver package',isDriver:true,itemType:'driver'}]);
+    addTestDrive(root,[{name:'Media editor',path:downloads,size:999,sizeSource:'Estimated',kind:'Desktop app'},{name:'Media tools',path:downloads,size:888,sizeSource:'Estimated',kind:'Desktop app'},{name:'Removed game',path:path.join(downloads,'Removed game'),size:700*1024**2,sizeSource:'Estimated',kind:'Desktop app'},{name:'Sample graphics driver',path:downloads,size:555,sizeSource:'Estimated',kind:'Driver package',isDriver:true,itemType:'driver'},{name:'Sample audio driver',path:nested,size:444,sizeSource:'Estimated',kind:'Driver package',isDriver:true,itemType:'driver'}]);
     await evaluate(`choose({root:${JSON.stringify(root)},label:'Test drive',free:1024**3,total:2*1024**3});`);
     await waitFor('!state.operating');
     const originalOpen=dialog.showOpenDialog,originalSave=dialog.showSaveDialog;
@@ -195,11 +195,26 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell}) {
       const appsPath=path.join(root,'apps-report.csv');dialog.showSaveDialog=async()=>({canceled:false,filePath:appsPath});
       await evaluate('view("applications");document.getElementById("export").click();');await waitFor('!state.operating');
       const appsCSV=await fs.readFile(appsPath,'utf8');assert.ok(appsCSV.includes('Media editor') && appsCSV.includes('Media tools'),'Apps sharing one folder remain separate report rows');
+      assert.ok(appsCSV.includes('Estimated · folder not found'),'The report says which entries have no folder');
       await evaluate('document.getElementById("sort").value="name-desc";document.getElementById("sort").dispatchEvent(new Event("change"));');
       assert.equal(await evaluate('filtered()[0].name'),'Media tools','Applications can be sorted by name');
       await evaluate('view("drivers");view("applications");');assert.equal(await evaluate('document.getElementById("sort").value'),'name-desc','Per-view sort selection is retained');
+      // A registry entry whose install folder is gone ("Removed game", 700 MiB as the installer recorded it) is labelled,
+      // listed after the real ones in every sort order, and cannot open Explorer.
+      for(const order of ['size','size-smallest','name-asc','name-desc']) {
+        await evaluate(`document.getElementById("sort").value=${JSON.stringify(order)};document.getElementById("sort").dispatchEvent(new Event("change"));`);
+        assert.equal(await evaluate('filtered().at(-1).name'),'Removed game',`A missing folder sorts last (${order})`);
+      }
+      const gone=await evaluate(`(()=>{const rows=[...document.querySelectorAll('#files tr')],mine=rows.find(r=>r.textContent.includes('Removed game'));return {flag:mine.querySelector('.missing-flag')?.textContent,link:mine.querySelector('.file-link').disabled,open:mine.querySelector('.folder-button').disabled,openLabel:mine.querySelector('.folder-button').getAttribute('aria-label'),hint:mine.querySelector('.file-size small').textContent,others:rows.filter(r=>r!==mine).map(r=>({flag:!!r.querySelector('.missing-flag'),link:r.querySelector('.file-link').disabled,open:r.querySelector('.folder-button').disabled}))}})()`);
+      assert.equal(gone.flag,'Folder not found');assert.equal(gone.link,true);assert.equal(gone.open,true);assert.equal(gone.openLabel,'Folder not found for Removed game');assert.equal(gone.hint,'Estimated','The size column keeps saying where the figure comes from, without repeating the label');
+      assert.equal(gone.others.length,2);assert.ok(gone.others.every(r=>!r.flag&&!r.link&&!r.open),'Entries whose folder exists are not labelled and can open Explorer');
+      assert.match(await evaluate('document.getElementById("results-note").textContent'),/1 entry points to a folder that no longer exists \(marked Folder not found\)/);
+      assert.equal(await evaluate('state.applications.find(a=>a.name==="Removed game").size'),700*1024**2,'The installer\'s recorded size is kept, not replaced by a guess');
+      assert.equal(await evaluate('document.getElementById("results-note").textContent.includes("no longer exists")'),true);
+      await evaluate('view("drivers");');assert.equal(await evaluate('document.getElementById("results-note").textContent.includes("no longer exists")'),false,'The note is only about the entries of the view');
+      await evaluate('view("applications");document.getElementById("sort").value="name-desc";document.getElementById("sort").dispatchEvent(new Event("change"));');
       await evaluate('view("drivers");document.getElementById("sort").value="name-asc";document.getElementById("sort").dispatchEvent(new Event("change"));');
-      assert.equal(await evaluate('filtered()[0].name'),'Sample audio driver','Driver sorting is selectable');assert.equal(await evaluate('state.applications.length'),2,'Driver entries are excluded from Applications');assert.equal(await evaluate('state.drivers.length'),2);
+      assert.equal(await evaluate('filtered()[0].name'),'Sample audio driver','Driver sorting is selectable');assert.equal(await evaluate('state.applications.length'),3,'Driver entries are excluded from Applications');assert.equal(await evaluate('state.drivers.length'),2);
       const driversPath=path.join(root,'drivers-report.csv');dialog.showSaveDialog=async()=>({canceled:false,filePath:driversPath});
       await evaluate('document.getElementById("export").click();');await waitFor('!state.operating');
       const driversCSV=await fs.readFile(driversPath,'utf8');assert.ok(driversCSV.includes('Sample audio driver') && driversCSV.includes('"driver"'));assert.ok(!driversCSV.includes('Media editor'),'Driver report is separate');
