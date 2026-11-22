@@ -4,6 +4,20 @@ User-facing notes. Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Applications whose folder is gone
+
+- **Leftover registry entries are labelled.** The Applications tab reads Windows' uninstall entries, which stay behind
+  when an application's folder is deleted by hand, moved, or its drive wiped (games, Steam libraries and repack
+  installers do this often). They used to be listed like installed programs, with the size the installer once
+  recorded. Entries whose install folder no longer exists now carry a **Folder not found** tag, come after the real
+  ones in every sort order, can no longer try to open a folder that is not there (which ended in an "ENOENT" error),
+  and the note under the tabs says how many there are. On one real data drive 14 of 18 entries were leftovers,
+  claiming 657.6 GB between them.
+- **Nothing is guessed or hidden.** The recorded size is kept and still marked **Estimated** (the CSV says
+  **Estimated · folder not found**); the entries are not removed from the list. Only "no such file or directory"
+  counts as missing, so a folder that exists but cannot be read is not marked. DriveScope still never changes the
+  registry: Windows' own installed-apps list shows these entries until they are removed there.
+
 ### Scan history and "Since the last scan"
 
 - **DriveScope now remembers finished scans.** Each finished scan (not one you stopped, and not a failed one) adds a

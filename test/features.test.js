@@ -54,6 +54,14 @@ test('size and name sorting work for folders, applications and drivers, with unk
   assert.deepEqual(filterRows(rows,{sort:'name-asc'}).map(r=>r.name),['Alpha','Unknown','Zulu']);
   assert.deepEqual(filterRows(rows,{sort:'name-desc'}).map(r=>r.name),['Zulu','Unknown','Alpha']);
 });
+test('applications whose folder is gone come after the real ones in every order, however large their recorded size',()=>{
+  const rows=[{name:'Gone big',path:'g',size:900,missing:true},{name:'Real small',path:'r',size:1},{name:'Real unknown',path:'u',size:null},{name:'Gone small',path:'h',size:2,missing:true},{name:'Real large',path:'l',size:500}];
+  assert.deepEqual(filterRows(rows,{sort:'size'}).map(r=>r.name),['Real large','Real small','Real unknown','Gone big','Gone small']);
+  assert.deepEqual(filterRows(rows,{sort:'size-smallest'}).map(r=>r.name),['Real small','Real large','Real unknown','Gone small','Gone big']);
+  assert.deepEqual(filterRows(rows,{sort:'name-asc'}).map(r=>r.name),['Real large','Real small','Real unknown','Gone big','Gone small']);
+  assert.deepEqual(filterRows(rows,{sort:'name-desc'}).map(r=>r.name),['Real unknown','Real small','Real large','Gone small','Gone big']);
+  assert.deepEqual(filterRows(rows.map(({missing,...r})=>r),{sort:'size'}).map(r=>r.name),['Gone big','Real large','Gone small','Real small','Real unknown'],'rows without the mark sort as before');
+});
 test('CSV quotes multiline paths and formula-like names and records scan limits and scope',()=>{
   const csv=reportCSV([{name:'=SUM(1,2)',path:'folder/"quoted"\nfile',size:7,itemType:'file',modified:Date.UTC(2024,0,1),partial:true}],{scope:'C:\\Downloads',mode:'full',exclusions:['C:\\Downloads\\keep'],coverage:'Largest 2000 retained',limit:2000,cancelled:true});
   assert.ok(csv.startsWith('\uFEFF'));assert.ok(csv.includes('"\'=SUM(1,2)"'));assert.ok(csv.includes('"folder/""quoted""\nfile"'));
