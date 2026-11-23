@@ -84,11 +84,12 @@ function pinwheelPx(size, { a, b, gap, R, r }) {
     .map(([x0, y0, x1, y1]) => block(x0, y0, x1, y1, C, R, r));
 }
 
-// Colour roles. INK and STEEL are the app's own surface and accent (see src/style.css).
+// Colour roles. STEEL is the app's accent (see src/style.css). The app icon tile is metallic black (a gradient, see
+// build-svg.js metalTile); `ink` is true black for text and blocks on light backgrounds. No grey anywhere in the mark.
 const COLOR = {
-  ink: '#181a1d',
+  ink: '#000000',
   steel: '#a9c9ff',      // lit block on dark backgrounds
-  steelDim: '#687a99',   // other blocks on dark backgrounds (steel at 55% over ink)
+  blue: '#4474dc',       // other blocks on dark backgrounds
   steelDeep: '#2f5fb8',  // lit block on light backgrounds
   paper: '#f2f3f6',      // text and one-colour mark on dark
   black: '#000000',
@@ -96,7 +97,7 @@ const COLOR = {
 };
 // Variant -> fill per block (lit index gets `lit`), plus text colour.
 const VARIANTS = {
-  dark: { lit: COLOR.steel, rest: COLOR.steelDim, text: COLOR.paper },
+  dark: { lit: COLOR.steel, rest: COLOR.blue, text: COLOR.paper },
   light: { lit: COLOR.steelDeep, rest: COLOR.ink, text: COLOR.ink },
   black: { lit: COLOR.black, rest: COLOR.black, text: COLOR.black },
   white: { lit: COLOR.white, rest: COLOR.white, text: COLOR.white }
