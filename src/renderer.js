@@ -3,6 +3,15 @@ const views = ['files', 'folders', 'map', 'applications','drivers','explained'];
 const state = {tree: null, node: null, bin: null, drives: [], drive: null, mode: 'quick', view: 'files', running: false, stopping: false, cleaning: false, results: [], folderResults: [], applications: [], selected: new Set(), page: 0, stats: null, appLoading: false, appError: '', unlocated: 0, minimum: {files: '209715201', folders: '10485760', map: '0', applications: '0',drivers:'0',explained:'0'}, explained: null, explainTags: null, explainOpen: new Set()};
 Object.assign(state,{scope:null,exclusions:[],operating:false,browsing:false,detail:null,trail:[],drivers:[],unlocatedDrivers:0,sorts:{files:'size',folders:'size',map:'size',applications:'size',drivers:'size',explained:'size'}});
 const PAGE = 60;
+// The map's style and ring count are per-viewer conveniences: remembered in this browser profile if it allows it, and the
+// map works the same (treemap, 3 rings) when it does not.
+const pref = {
+  get(key, fallback) {try {return localStorage.getItem('drivescope.' + key) ?? fallback;} catch {return fallback;}},
+  set(key, value) {try {localStorage.setItem('drivescope.' + key, value);} catch {}}
+};
+state.mapStyle = pref.get('mapStyle', 'treemap') === 'sunburst' ? 'sunburst' : 'treemap';
+state.sunburstDepth = Math.min(driveSunburst.MAX_DEPTH, Math.max(1, Math.floor(Number(pref.get('sunburstDepth', 3))) || 3));
+let mapDrawn = {style: null, node: null};
 const inventoryView=()=>['applications','drivers'].includes(state.view);
 const fileView = () => state.view === 'files' || !!state.detail;
 const mapView = () => state.view === 'map';
@@ -113,7 +122,7 @@ function configureView() {
   configureExtras(); const cap = state.stats?.limit || 2000;
   if(state.detail) {$('results-note').textContent=`Direct children, including small files. Folder names explore contents; file names open Explorer. ${state.detail.childCount>state.detail.limit ? 'Showing the largest '+state.detail.limit+' children.' : ''} ${Number($('age').value) ? 'Date filter shows files only.' : ''}`; return;}
   if(treeMode()) {$('results-note').textContent='Subfolders and the largest files directly in this folder, from the scan. Click a folder to open it at once. Review every file here lists everything in it exactly, with checkboxes for files that can be recycled.';return;}
-  if(mapView()) {$('results-note').textContent='Each tile is a folder, sized by the space its contents use. Click a tile to open that folder.';return;}
+  if(mapView()) {$('results-note').textContent=state.mapStyle==='sunburst' ? 'Each arc is a folder, and its angle shows the space its contents use; the rings go deeper into the folders. Click an arc to open that folder, or the centre to go up.' : 'Each tile is a folder, sized by the space its contents use. Click a tile to open that folder.';return;}
   if(explainedView()) {$('results-note').textContent='What is using your space, and how to free it. DriveScope never deletes these for you.';return;}
   if(state.view==='drivers') {$('results-note').textContent=`Identified driver packages registered in Windows with a location on this drive. Estimates and shared folders may overlap. Drivers are not removed by this app.${state.unlocatedDrivers ? ' '+state.unlocatedDrivers+' packages without a drive location are excluded.' : ''}${goneNote()}`;return;}
   $('results-note').textContent = state.view === 'files' ? `Click a file name to show it in Explorer. Modification date does not mean last used.${state.stats?.largeCount > cap ? ` Showing the largest ${cap.toLocaleString()} files.` : ''}` : state.view === 'folders' ? `Includes nested scanned contents. Parent and child folders overlap.${state.stats?.folderCount > cap ? ` Showing the largest ${cap.toLocaleString()} folders.` : ''}` : `${state.appError || 'Estimated sizes come from Windows. Full scan measures accessible install folders; shared folders may overlap.'}${state.unlocated ? ` ${state.unlocated} entries without a drive location are excluded.` : ''}${goneNote()}`;
@@ -142,7 +151,7 @@ function renderFiles() {
 function selection() {
   const chosen = currentFiles().filter(f => state.selected.has(f.path));
   document.body.classList.toggle('has-selection',fileView() && chosen.length>0);
-  $('selected-count').textContent = fileView() ? chosen.length ? `${chosen.length} selected · ${size(chosen.reduce((n,f) => n+f.size,0))}` : 'No files selected' : state.view === 'folders' ? 'Open a folder to review its contents' : state.view === 'map' ? 'Click a tile to open a folder' : state.view === 'explained' ? 'Click an item to learn more' : state.view==='drivers' ? 'Driver packages are shown for review' : 'Manage installed applications in Windows';
+  $('selected-count').textContent = fileView() ? chosen.length ? `${chosen.length} selected · ${size(chosen.reduce((n,f) => n+f.size,0))}` : 'No files selected' : state.view === 'folders' ? 'Open a folder to review its contents' : state.view === 'map' ? (state.mapStyle === 'sunburst' ? 'Click an arc to open a folder' : 'Click a tile to open a folder') : state.view === 'explained' ? 'Click an item to learn more' : state.view==='drivers' ? 'Driver packages are shown for review' : 'Manage installed applications in Windows';
   $('cleanup-note').textContent = fileView() ? 'Selected files are moved to Recycle Bin after confirmation.' : state.view === 'folders' || state.view === 'map' ? 'Folder sizes reflect this scan’s scope. Folders are not removed by this app.' : state.view==='drivers' ? 'Driver packages cannot be recycled through DriveScope.' : state.view==='explained' ? 'DriveScope never deletes these for you.' : 'Use the Windows uninstaller to remove an application.';
   const slice = filtered().slice(state.page*PAGE,(state.page+1)*PAGE).filter(selectable); const n = slice.filter(f => state.selected.has(f.path)).length; $('select-page').checked = slice.length > 0 && n === slice.length; $('select-page').indeterminate = n > 0 && n < slice.length; $('trash').disabled = state.running || state.cleaning || state.browsing || state.operating || !chosen.length || !fileView();
 }
@@ -414,12 +423,35 @@ function explainedTag(f) {
   b.onclick = () => {state.explainOpen.add(id); view('explained'); requestAnimationFrame(() => document.querySelector(`#explained-list [data-id="${id}"] summary`)?.focus());};
   return b;
 }
+// The two switches above the map: treemap or sunburst, and how many rings the sunburst shows.
+function mapControls() {
+  const sun=state.mapStyle==='sunburst';
+  $('map-style-treemap').setAttribute('aria-pressed',String(!sun));$('map-style-sunburst').setAttribute('aria-pressed',String(sun));
+  $('sunburst-depth').hidden=!sun || !state.tree;
+  for(const b of $('sunburst-depth').querySelectorAll('button')) b.setAttribute('aria-pressed',String(Number(b.dataset.depth)===state.sunburstDepth));
+}
+function setMapStyle(style) {if(state.mapStyle===style) return;state.mapStyle=style;pref.set('mapStyle',style);renderFiles();}
+function setSunburstDepth(n) {if(state.sunburstDepth===n) return;state.sunburstDepth=n;pref.set('sunburstDepth',String(n));renderFiles();}
+$('map-style-treemap').onclick=()=>setMapStyle('treemap');$('map-style-sunburst').onclick=()=>setMapStyle('sunburst');
+for(const b of $('sunburst-depth').querySelectorAll('button')) b.onclick=()=>setSunburstDepth(Number(b.dataset.depth));
 function renderMap() {
   const box=$('map'), note=$('map-note');
+  mapControls();
   if(!state.tree) {box.replaceChildren();box.setAttribute('aria-label','Folder map');note.textContent=state.running ? 'The map appears when the scan finishes.' : state.stats?.done ? 'This scan has no folder map: only a Full scan of a drive or folder makes one. Run a Full scan.' : 'Run a Full scan to see a map of this drive.';return;}
   // Online-only files are not stored on this PC, so they take no space on the map.
-  const at=state.node ?? 0, level=driveTreemap.tiles(state.tree,at,{files:nodeFiles(at).filter(f=>!f.cloud)});
-  box.setAttribute('aria-label','Folder map of '+state.tree.nodes[at].path);
+  const at=state.node ?? 0, files=nodeFiles(at).filter(f=>!f.cloud);
+  box.setAttribute('aria-label',(state.mapStyle==='sunburst' ? 'Sunburst map of ' : 'Folder map of ')+state.tree.nodes[at].path);
+  box.classList.toggle('is-sunburst',state.mapStyle==='sunburst');
+  if(state.mapStyle==='sunburst') {
+    // The chart grows in when another folder is opened, not when it is only redrawn at a new size or depth.
+    const animate=mapDrawn.style==='sunburst' && mapDrawn.node!==null && mapDrawn.node!==at;mapDrawn={style:'sunburst',node:at};
+    const out=driveSunburstView.render(box,state.tree,at,{depth:state.sunburstDepth,files,format:size,percent:driveMap.percent,animate,
+      onOpen:i=>{openNode(i);$('map').focus({preventScroll:true});},onReveal:reveal,onUp:()=>{openNode(state.tree.nodes[at].parent);$('map').focus({preventScroll:true});}});
+    note.textContent=out.drawn ? `${out.drawn.toLocaleString()} arc${out.drawn===1 ? '' : 's'} in ${out.depth} ring${out.depth===1 ? '' : 's'} for ${size(out.total)}. Folders under ${size(state.tree.minSize)} are grouped as smaller folders, and arcs too thin to click join a smaller items arc: the Folders tab lists everything.` : 'This folder has no files in the scan.';
+    return;
+  }
+  mapDrawn={style:'treemap',node:at};
+  const level=driveTreemap.tiles(state.tree,at,{files});
   const {drawn,omitted}=driveMap.render(box,level,{format:size,onOpen:i=>{openNode(i);$('map').focus({preventScroll:true});},onReveal:reveal});
   note.textContent=level.items.length ? `${drawn.toLocaleString()} tile${drawn===1 ? '' : 's'} for ${size(level.total)}. Folders under ${size(state.tree.minSize)} are grouped as smaller folders.${omitted ? ` ${omitted.toLocaleString()} more ${omitted===1 ? 'is' : 'are'} too small to draw: the Folders tab lists ${omitted===1 ? 'it' : 'them'}.` : ''}` : 'This folder has no files in the scan.';
 }

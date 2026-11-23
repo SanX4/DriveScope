@@ -4,6 +4,26 @@ User-facing notes. Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Sunburst map
+
+- **The Map tab can draw the folder tree as a sunburst.** A new **Treemap | Sunburst** switch sits above the map. In the
+  sunburst the folder you are in is the middle, its subfolders form the first ring, and each further ring goes one level
+  deeper. An arc's angle is the space its contents use, largest first, starting at the top and running clockwise. The
+  choice is remembered for next time.
+- **A Rings control (1 to 4) sets how deep it goes.** Three is the default. Inner rings are shorter, so they need wider
+  arcs than outer ones: arcs too thin to click join one hatched "smaller items" arc, so no ring is full of slivers and
+  every ring still adds up to the folder it sits on. Folders the scan left out keep their own hatched "Smaller folders"
+  arc, as on the treemap.
+- **Open folders instantly, as on the treemap.** Click an arc to open that folder, with no new scan. Click the centre, the
+  breadcrumbs, or press Escape to go up. The centre names the folder and its size, or the arc under the pointer or focus.
+- **Arc by arc, it works from the keyboard.** Each arc you can open is a button with a name like "Media, 24.0 MB, 35%"
+  (arcs in outer rings add which folder they are in). One arc is the tab stop; the arrow keys walk the ring (Left and
+  Right), in to the folder it is in (Up) and out to its largest subfolder (Down), Home and End go to the ends, and Enter
+  opens. Names are written on arcs only where they fit. Partial folders keep their dashed edge, and with reduced motion
+  the chart appears at once instead of growing in.
+- **Shares the treemap's colours and its tiles' rules.** Folders, the largest files, "Files in this folder" and
+  "Smaller folders" are the same choices as on the treemap, so the two styles agree on what is in a folder.
+
 ### Space Explainer
 
 - **A new Explained tab says what the space is.** After a scan, DriveScope recognises well-known space users among the

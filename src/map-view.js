@@ -39,5 +39,5 @@ function render(box, level, {format, onOpen, onReveal}) {
   });
   return {drawn: level.items.length - omitted, omitted};
 }
-window.driveMap = {render};
+window.driveMap = {render, percent};
 })();
