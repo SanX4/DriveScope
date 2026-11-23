@@ -46,12 +46,15 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .brand span { display: block; font-size: 1.0625rem; letter-spacing: -.035em; font-weight: 620; }
 .brand small { display: block; color: var(--muted); font-size: .625rem; margin-top: 2px; }
 .section-label { color: #929aa8; padding: 0 12px; font-size: .625rem; letter-spacing: .04em; font-weight: 550; margin-bottom: 10px; }
-.drives { display: flex; flex-direction: column; gap: 5px; }
-.drive { width: 100%; text-align: left; border: 1px solid transparent; border-radius: 11px; color: var(--text); background: none; padding: 13px 12px; }
+.drives { position: relative; display: flex; flex-direction: column; gap: 5px; }
+.drive-indicator { position: absolute; left: 0; right: 0; box-sizing: border-box; border: 1px solid #42516a; border-radius: 12px; will-change: transform, height; background: #2c3545; box-shadow: inset 0 1px 0 rgba(255,255,255,.055); pointer-events: none; }
+.drive-indicator[hidden] { display: none; }
+.drive { position: relative; z-index: 1; width: 100%; text-align: left; border: 1px solid transparent; border-radius: 12px; color: var(--text); background: none; padding: 13px 12px; }
 .drive:hover { background: rgba(255,255,255,.045); }
-.drive.chosen { background: #2c3545; border-color: #42516a; box-shadow: inset 0 1px 0 rgba(255,255,255,.055); }
+.drive.chosen:hover { background: none; }
 .drive-top { display: flex; gap: 10px; align-items: center; }
 .disk-icon { width: 18px; height: 18px; color: #a6aebb; }
+.disk-icon { transition: color .2s ease-out; }
 .chosen .disk-icon { color: #bdd4f9; }
 .drive-top strong { font-size: .75rem; font-weight: 600; }
 .disk-label { display: inline-block; max-width: 112px; vertical-align: bottom; margin-left: 7px; font-size: .6875rem; color: #b8bfcc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
