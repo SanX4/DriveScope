@@ -375,6 +375,9 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLaun
       await evaluate('document.querySelector("#sunburst-depth [data-depth=\'2\']").click();');
       assert.equal(await evaluate('window.__explores'),2,'Changing the view and depth started no folder scan (the two before were the exact reviews)');
       // Clicking an arc opens that folder at once; the centre goes up; the breadcrumbs and summary follow.
+      // Earlier checks detach the debugger, which drops the pinned motion preference; a CI runner then reports reduced motion.
+      const emulateMotion=async value=>{if(!win.webContents.debugger.isAttached()) win.webContents.debugger.attach('1.3');await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value}]});};
+      await emulateMotion('no-preference');
       assert.equal(await evaluate('(()=>{document.querySelector("#map .sb-arc[data-id=\'1\']").dispatchEvent(new MouseEvent("click",{bubbles:true}));return document.querySelector("#map .sb-arcs").hasAttribute("transform");})()'),true,'The chart grows in');
       assert.equal(await evaluate('state.tree.nodes[state.node].name'),'Media');
       assert.deepEqual((await arcsAt()).arcs.filter(a=>a.ring===1).map(a=>a.label.split(',')[0]),['Films','Music','Files in this folder']);
@@ -403,7 +406,6 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLaun
       await evaluate('document.querySelector("#map .sb-arcs [tabindex=\'0\']").focus();');await press('Escape');
       assert.equal(await evaluate('state.node'),0,'Escape goes up a level');
       // Reduced motion: no growing in, so nothing is left half-drawn.
-      const emulateMotion=async value=>{if(!win.webContents.debugger.isAttached()) win.webContents.debugger.attach('1.3');await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value}]});};
       await emulateMotion('reduce');
       assert.equal(await evaluate('(()=>{document.querySelector("#map .sb-arc[data-id=\'1\']").dispatchEvent(new MouseEvent("click",{bubbles:true}));return document.querySelector("#map .sb-arcs").hasAttribute("transform");})()'),false,'With reduced motion the chart does not animate');
       await emulateMotion('no-preference');
