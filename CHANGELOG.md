@@ -4,6 +4,26 @@ User-facing notes. Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Space Explainer
+
+- **A new Explained tab says what the space is.** After a scan, DriveScope recognises well-known space users among the
+  folders and large files it found. These include `node_modules`; package caches (npm, Yarn, pnpm, pip, Conda, NuGet,
+  Cargo, Gradle); Rust build output and Python virtual environments; WSL and Docker Desktop disks; browser and shader
+  caches; and Windows Update downloads. Also the previous Windows installation, temporary files, crash dumps,
+  hiberfil.sys, restore points, WinSxS, the Windows Installer cache and Steam and Adobe caches.
+- **Each entry explains itself.** It says what it is, whether it comes back by itself, how much making it smaller can
+  free, and the official way to do it: the tool's own command, Windows' own page, or "keep it" (page file, WinSxS,
+  Windows Installer).
+- **Nothing is counted twice.** A place inside another listed place belongs to the outer one, so a `node_modules`
+  inside another `node_modules`, or inside a temporary folder, is not added again.
+- **Two kinds of place are listed only when their project file exists.** Rust build output needs a `Cargo.toml` next
+  to it, and a Python environment needs its `pyvenv.cfg`. At most 500 folders are checked; nothing else is read.
+- **The Folders and Files tabs tag listed places with Explained.** The tag opens their entry.
+- **DriveScope still removes nothing it did not before and runs no command.** **Copy** copies the command
+  shown, and **Open** buttons open a fixed list of Windows pages and programs: Storage settings, Storage Sense, Disk
+  Cleanup, System Protection, Installed apps and the Recycle Bin. The interface can ask only for a listed entry, step
+  or page, never for free text or an address.
+
 ## [1.5.0] - 2026-11-22
 
 Minor release: new capabilities and no breaking changes. Settings and exclusions are read as before; scan history

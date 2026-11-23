@@ -1,4 +1,4 @@
-const {app, BrowserWindow, ipcMain, shell, dialog, Menu, nativeTheme} = require('electron');
+const {app, BrowserWindow, ipcMain, shell, dialog, Menu, nativeTheme, clipboard} = require('electron');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const os = require('node:os');
@@ -14,6 +14,7 @@ const {expand: expandTree, paths: treePaths} = require('./folder-tree');
 const {settingsKey,readExclusions,withExclusions} = require('./settings-store');
 const {summarize,overview} = require('./scan-history');
 const {createStore} = require('./history-store');
+const explainer = require('./space-explainer');
 const run = promisify(execFile);
 let win, active, knownDrives = [], knownFiles = new Map(), knownFolders = new Set(), appFolders = new Set(), busy = false, inventoryPromise;
 const testApplications = new Map();
@@ -275,6 +276,37 @@ ipcMain.handle('trash', async (_, paths) => {
     return {removed, failed, summary: {root, bytes: removedBytes, before, after, binCheck, journal: journal ? journalPath() : null, journalError}};
   } finally {busy = false;}
 });
+// Space Explainer (see space-explainer.js): what the known space consumers in the current scan are. Reads nothing but the
+// scan's own results and, for the few signatures that need one, whether a marker file (Cargo.toml, pyvenv.cfg) exists.
+ipcMain.handle('explain', async () => {
+  if (!snapshot) return {findings: [], tree: false, mode: null, markersLimited: false};
+  const x = snapshot.tree ? expandTree(snapshot.tree) : null;
+  const input = {tree: x, folders: snapshot.folderResults, files: snapshot.results};
+  const {paths: markers, limited} = explainer.markersNeeded(input);
+  const present = new Set();
+  for (let i = 0; i < markers.length; i += 16) {
+    await Promise.all(markers.slice(i, i + 16).map(async p => {try {if ((await fs.lstat(p)).isFile()) present.add(p);} catch {}}));
+  }
+  return {findings: explainer.explain(input, p => present.has(p)), tree: Boolean(x), mode: snapshot.mode || null, markersLimited: limited};
+});
+// A step's command goes to the clipboard by catalog id and step number; no text from the interface is copied.
+let copyText = text => clipboard.writeText(text);
+ipcMain.handle('copy-step', (_, {id, step} = {}) => {
+  const command = explainer.signature(id)?.steps[step]?.command;
+  if (typeof command !== 'string') throw new Error('Choose a command from the explanation.');
+  copyText(command); return true;
+});
+// Only the fixed Windows pages and programs in space-explainer.js TOOLS can be opened, and programs only from System32.
+let launchTool = tool => {
+  if (tool.uri?.startsWith('shell:')) run('explorer.exe', [tool.uri], {windowsHide: false}).catch(() => {});
+  else if (tool.uri) return shell.openExternal(tool.uri);
+  else run(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', tool.exe), [], {windowsHide: false}).catch(() => {});
+};
+ipcMain.handle('open-tool', async (_, id) => {
+  const tool = typeof id === 'string' && Object.hasOwn(explainer.TOOLS, id) ? explainer.TOOLS[id] : null;
+  if (!tool) throw new Error('Choose a Windows page from the explanation.');
+  await launchTool(tool); return true;
+});
 ipcMain.handle('bin-info', (_, root) => {available(root); return binInfo(root);});
 // Fixed targets only: no path or URL comes from the interface.
 ipcMain.handle('open-recycle-bin', () => {run('explorer.exe', ['shell:RecycleBinFolder'], {windowsHide: false}).catch(() => {}); return true;});
@@ -300,7 +332,7 @@ app.whenReady().then(async () => {
   if (verify) {
     try {
       const {verifyUI} = require('./verify-ui');
-      await verifyUI(win, app, {dialog, shell, addTestDrive: (root, apps = []) => {knownDrives.push({root, label: 'Test fixture', total: 1024 ** 3, free: 1024 ** 3}); testApplications.set(root, apps);}});
+      await verifyUI(win, app, {dialog, shell, setCopy: fn => {copyText = fn;}, setLauncher: fn => {launchTool = fn;}, addTestDrive: (root, apps = []) => {knownDrives.push({root, label: 'Test fixture', total: 1024 ** 3, free: 1024 ** 3}); testApplications.set(root, apps);}});
       app.exit(0);
     } catch (e) {console.error(e); app.exit(1);}
   }
