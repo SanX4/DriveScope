@@ -14,6 +14,18 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const viewIndicator = driveMotion.indicator($('view-indicator'), document.querySelector('.view-tabs'), () => $('view-'+state.view));
 const modeIndicator = driveMotion.indicator($('mode-indicator'), document.querySelector('.scan-options'), () => $(state.mode));
 const contentSpring = new driveMotion.Spring([1,0], ([opacity,y]) => {$('results-body').style.opacity = opacity; $('results-body').style.transform = `translateY(${y}px)`;});
+// Drive switching: a highlight that glides between cards, bars that ease to their values, and a quick fade-in of the panel.
+const driveIndicator = Object.assign(document.createElement('span'), {className: 'drive-indicator'}); driveIndicator.setAttribute('aria-hidden', 'true');
+const driveHighlight = driveMotion.stretch(driveIndicator, $('drives'), () => document.querySelector('#drives .drive.chosen'));
+const summarySpring = new driveMotion.Spring([1], ([opacity]) => {for (const el of [document.querySelector('main > header > div'), document.querySelector('.metrics')]) el.style.opacity = opacity;});
+const ringSpring = new driveMotion.Spring([0], ([used]) => {const c = 2 * Math.PI * 42; $('usage-arc').setAttribute('stroke-dasharray', `${used * c} ${c}`);}, .3);
+let driveSignature = null;
+// Fade the panel in over the freshly swapped content (never from empty, so nothing flashes or shifts).
+function panelEnter() {
+  if (reducedMotion.matches) {contentSpring.to([1,0], true); summarySpring.to([1], true); return;}
+  contentSpring.value = [.5,6]; contentSpring.velocity = [0,0]; contentSpring.paint(contentSpring.value); contentSpring.to([1,0]);
+  summarySpring.value = [.5]; summarySpring.velocity = [0]; summarySpring.paint(summarySpring.value); summarySpring.to([1]);
+}
 const noticeSpring = new driveMotion.Spring([1,0], ([opacity,y]) => {$('notice').style.opacity = opacity; $('notice').style.transform = `translateY(${y}px)`;});
 const paths = {drive: 'M4 5h16v14H4zM4 14h16M8 17h1M12 17h4', file: 'M5 3h9l5 5v13H5zM14 3v6h5M8 13h8M8 17h6', folder: 'M3 7h7l2 2h9v11H3zM3 7V4h7l2 3', application: 'M4 4h16v16H4zM4 9h16M8 6.5h.1M11 6.5h.1', open: 'M3 7h7l2 2h9v11H3zM3 7V4h7l2 3'};
 function icon(name, cls = '') {const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('class', cls); const p = document.createElementNS(svg.namespaceURI, 'path'); p.setAttribute('d', paths[name]); svg.append(p); return svg;}
@@ -21,20 +33,33 @@ function size(n) {if (!Number.isFinite(n)) return 'Unknown'; if (!n) return '0 B
 function notice(message) {const wasHidden = $('notice').hidden; $('notice-text').textContent = message; $('notice').hidden = false; if (wasHidden && !reducedMotion.matches) {noticeSpring.value = [.85,6]; noticeSpring.velocity = [0,0]; noticeSpring.paint(noticeSpring.value);} noticeSpring.to([1,0]);}
 $('dismiss-notice').onclick = () => {$('notice').hidden = true;};
 function drawDrives() {
-  $('drives').replaceChildren();
-  for (const d of state.drives) {
-    const b = document.createElement('button'); b.className = 'drive' + (state.drive?.root === d.root ? ' chosen' : ''); b.disabled = state.running || state.cleaning || state.browsing || state.operating; b.setAttribute('aria-pressed', String(state.drive?.root === d.root));
-    const top = document.createElement('div'); top.className = 'drive-top'; const title = document.createElement('span'); const strong = document.createElement('strong'); strong.textContent = d.root.slice(0,2); const label = document.createElement('span'); label.className = 'disk-label'; label.textContent = d.label; title.append(strong,label); top.append(icon('drive','disk-icon'),title);
-    const cap = document.createElement('div'); cap.className = 'drive-capacity'; cap.textContent = `${size(d.free)} free of ${size(d.total)}`;
-    const meter = document.createElement('progress'); meter.max = d.total; meter.value = d.total - d.free; meter.setAttribute('aria-label','Used capacity'); b.append(top,cap,meter); b.onclick = () => choose(d); $('drives').append(b);
+  const box = $('drives'), signature = driveList.signature(state.drives), busy = state.running || state.cleaning || state.browsing || state.operating;
+  // Keep the cards while the list is unchanged, so the highlight and the bars can animate instead of being rebuilt.
+  if (signature !== driveSignature || !box.contains(driveIndicator)) {
+    driveSignature = signature; box.replaceChildren(driveIndicator);
+    for (const d of state.drives) {
+      const b = document.createElement('button'); b.className = 'drive'; b.dataset.root = d.root;
+      const top = document.createElement('div'); top.className = 'drive-top'; const title = document.createElement('span'); const strong = document.createElement('strong'); strong.textContent = d.root.slice(0,2); const label = document.createElement('span'); label.className = 'disk-label'; label.textContent = d.label; title.append(strong,label); top.append(icon('drive','disk-icon'),title);
+      const cap = document.createElement('div'); cap.className = 'drive-capacity';
+      const meter = document.createElement('progress'); meter.max = 1; meter.value = 0; meter.setAttribute('aria-label','Used capacity'); b.append(top,cap,meter);
+      b.meter = new driveMotion.Spring([0], ([used]) => {meter.value = used;}, .3);
+      b.onclick = () => choose(state.drives.find(x => x.root === d.root) || d); box.append(b);
+    }
   }
+  for (const d of state.drives) {
+    const b = [...box.children].find(x => x.dataset?.root === d.root); if (!b) continue;
+    const chosen = state.drive?.root === d.root;
+    b.classList.toggle('chosen', chosen); b.disabled = busy; b.setAttribute('aria-pressed', String(chosen));
+    b.querySelector('.drive-capacity').textContent = `${size(d.free)} free of ${size(d.total)}`; b.meter.to([driveList.usedFraction(d)]);
+  }
+  driveIndicator.hidden = driveList.selectedIndex(state.drives, state.drive) < 0; driveHighlight.update(false);
 }
-function capacity() {if (!state.drive) return; const d = state.drive; const used = Math.max(0,Math.min(1,(d.total-d.free)/d.total)); $('drive-crumb').textContent = `${d.label} (${d.root.slice(0,2)})`; $('free').textContent = size(d.free); $('capacity').textContent = `${size(d.total-d.free)} used of ${size(d.total)}`; $('free-note').textContent = `of ${size(d.total)} capacity`; $('used-percent').firstChild.nodeValue = `${Math.round(used*100)}%`; $('usage-arc').setAttribute('stroke-dasharray',`${used*2*Math.PI*42} ${2*Math.PI*42}`); $('usage-graphic').setAttribute('aria-label',`${Math.round(used*100)} percent of the selected drive used`);}
+function capacity() {if (!state.drive) return; const d = state.drive; const used = Math.max(0,Math.min(1,(d.total-d.free)/d.total)); $('drive-crumb').textContent = `${d.label} (${d.root.slice(0,2)})`; $('free').textContent = size(d.free); $('capacity').textContent = `${size(d.total-d.free)} used of ${size(d.total)}`; $('free-note').textContent = `of ${size(d.total)} capacity`; $('used-percent').firstChild.nodeValue = `${Math.round(used*100)}%`; ringSpring.to([used]); $('usage-graphic').setAttribute('aria-label',`${Math.round(used*100)} percent of the selected drive used`);}
 function choose(d) {
   if (state.running || state.cleaning || state.browsing || state.operating) return;
   const changed = state.drive?.root !== d.root; state.drive = d;
   if (changed) {state.results = []; state.folderResults = []; state.applications = [];state.drivers=[];state.unlocatedDrivers=0; state.stats = null; state.bin = null; state.tree = null; state.node = null; state.explained = null; state.explainTags = null; hideCleanupResult(); $('breakdown').hidden = true; hideHistory(); state.selected.clear(); state.page = 0; state.appError = ''; state.scope=null;state.detail=null;state.trail=[]; loadSettings(d.root); $('status').textContent = 'Ready to scan ' + d.root; $('elapsed').textContent = 'Not scanned'; renderStats(); loadApplications(d.root);}
-  capacity(); drawDrives(); renderFiles();
+  capacity(); drawDrives(); renderFiles(); if (changed) panelEnter();
 }
 async function loadApplications(root) {
   state.appLoading = true; renderFiles();
