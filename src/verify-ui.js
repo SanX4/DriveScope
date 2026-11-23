@@ -3,7 +3,7 @@ const path = require('node:path');
 const os = require('node:os');
 const assert = require('node:assert/strict');
 const delay = ms => new Promise(resolve => setTimeout(resolve,ms));
-async function verifyUI(win, app, {addTestDrive, dialog, shell}) {
+async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLauncher}) {
   // Review screenshots go to a temporary folder (override with DRIVESCOPE_UI_SHOTS), never next to the app.
   const shots = process.env.DRIVESCOPE_UI_SHOTS || path.join(os.tmpdir(), 'drivescope-ui-screenshots');
   await fs.mkdir(shots, {recursive: true});
@@ -508,7 +508,68 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell}) {
       await evaluate('document.getElementById("dismiss-result").click();');assert.equal(await evaluate('document.getElementById("cleanup-result").hidden'),true);
       assert.ok((await fs.stat(repo)).isFile() && (await fs.stat(linked)).isFile(),'Protected and hardlinked files were never touched');
     } finally {dialog.showMessageBox=messageBox;shell.trashItem=trashItem;if(oneDrive===undefined) delete process.env.OneDrive;else process.env.OneDrive=oneDrive;await fs.rm(cardRoot,{recursive:true,force:true});}
-    console.log('UI verification passed: scan and browse workflows, filters, exports, accessibility, layouts, cancelled/denied cleanup, changed-file rejection, protected and hardlinked rows, cleanup result card and journal, folder tree drill-down and map, scan history and comparison, and exclusive report creation. Native dialogs and recycle calls are simulated; scan traversal and file preservation checks are real.');
+    // Space Explainer. A purpose-built tree: node_modules (3 MiB, with a nested 2 MiB node_modules inside that must not count
+    // again), an npm cache under a profile-shaped AppData\Local, a Rust target next to its Cargo.toml, and a "target" with no
+    // Cargo.toml that must not be called Rust build output. Copying and opening Windows pages are simulated.
+    const explainRoot=await fs.mkdtemp(path.join(os.homedir(),'DriveScope-explain-'));
+    const copied=[],launched=[];setCopy(text=>copied.push(text));setLauncher(tool=>{launched.push(tool);});
+    try {
+      const MiB=1024**2;
+      for(const [name,bytes] of [['proj/node_modules/a.bin',3*MiB],['proj/node_modules/pkg/node_modules/b.bin',2*MiB],['proj/src/app.bin',2*MiB],['AppData/Local/npm-cache/c.bin',2*MiB],['rust/Cargo.toml',10],['rust/target/out.bin',2*MiB],['shop/target/x.bin',2*MiB]]) {
+        const p=path.join(explainRoot,name);await fs.mkdir(path.dirname(p),{recursive:true});const fd=await fs.open(p,'w');await fd.truncate(bytes);await fd.close();
+      }
+      addTestDrive(explainRoot,[]);
+      win.setSize(1280,1000);await settle();
+      await evaluate('state.detail=null;state.trail=[];state.explainOpen.clear();view("files");');
+      await evaluate(`state.running=true;state.stats=null;state.explained=null;state.explainTags=null;window.driveScope.start({root:${JSON.stringify(explainRoot)},mode:'full'});`);await waitFor('state.stats?.done===true && !state.running');
+      await waitFor('state.explained!==null');
+      assert.deepEqual(await evaluate('state.explained.findings.map(g=>[g.id,g.count,g.total])'),[['node-modules',1,5*MiB],['npm-cache',1,2*MiB],['rust-target',1,2*MiB]],'Known places are found once each; the nested node_modules and the target without Cargo.toml are not listed');
+      assert.equal(await evaluate('state.explained.tree'),true);
+      assert.equal(await evaluate('document.getElementById("count-explained").textContent'),'3');
+      await evaluate('document.getElementById("view-explained").click();');
+      assert.equal(await evaluate('document.getElementById("explained-panel").hidden'),false);
+      assert.equal(await evaluate('getComputedStyle(document.querySelector(".table-wrap")).display'),'none','The table gives way to the explanations');
+      assert.equal(await evaluate('getComputedStyle(document.querySelector(".toolbar")).display'),'none');
+      assert.equal(await evaluate('document.getElementById("export").disabled'),true,'Nothing to export from the Explained tab');
+      const entries=await evaluate('[...document.querySelectorAll("#explained-list .finding")].map(d=>[d.dataset.id,d.querySelector(".finding-title").textContent,d.querySelector(".finding-badge").textContent,d.querySelector(".finding-size").textContent,d.open])');
+      assert.deepEqual(entries,[['node-modules','JavaScript project packages','Safe to clear','5.0 MB',false],['npm-cache','npm download cache','Clear with its app','2.0 MB',false],['rust-target','Rust build files','Clear with its app','2.0 MB',false]]);
+      assert.equal(await evaluate('document.getElementById("explained-note").textContent'),'Found 3 things using 9.0 MB. Click one to see how to free space.');
+      // Expanding an entry shows the steps; Copy puts the catalog command on the clipboard (simulated) and nothing else.
+      await evaluate('document.querySelector("#explained-list [data-id=npm-cache] summary").click();');
+      assert.equal(await evaluate('document.querySelector("#explained-list [data-id=npm-cache]").open'),true);
+      assert.equal(await evaluate('document.querySelector("#explained-list [data-id=npm-cache] code").textContent'),'npm cache clean --force');
+      await evaluate('document.querySelector("#explained-list [data-id=npm-cache] .command button").click();');
+      await waitFor('document.querySelector("#explained-list [data-id=npm-cache] .command button").textContent==="Copied"');
+      assert.deepEqual(copied,['npm cache clean --force']);
+      assert.equal(await evaluate('document.querySelector("#explained-list [data-id=npm-cache] .finding-where button").title'),path.join(explainRoot,'AppData','Local','npm-cache'),'One place is a single button');
+      // The open entry stays open when the view redraws.
+      await evaluate('renderFiles();');assert.equal(await evaluate('document.querySelector("#explained-list [data-id=npm-cache]").open'),true);
+      // Only catalog commands and listed Windows pages cross the bridge.
+      assert.ok(await evaluate('window.driveScope.copyStep("npm-cache",5).then(()=>false,()=>true)'),'A step without a command is refused');
+      assert.ok(await evaluate('window.driveScope.copyStep("rm -rf",0).then(()=>false,()=>true)'),'An unknown entry is refused');
+      assert.ok(await evaluate('window.driveScope.openTool("toString").then(()=>false,()=>true)'),'Only listed pages open');
+      assert.ok(await evaluate('window.driveScope.openTool("https://example.com").then(()=>false,()=>true)'),'No URL from the interface opens');
+      assert.equal(await evaluate('window.driveScope.openTool("disk-cleanup")'),true);
+      assert.deepEqual(launched,[{label:'Open Disk Cleanup',exe:'cleanmgr.exe'}]);
+      assert.deepEqual(copied,['npm cache clean --force'],'Refused requests copied nothing');
+      await settle();await fs.writeFile(path.join(shots,'DriveScope-explained.png'),(await win.webContents.capturePage()).toPNG());
+      // The Folders tab tags the same places, and the tag opens their entry.
+      await evaluate('view("folders");');await evaluate(`openNode(driveTree.lookup(state.tree,${JSON.stringify(path.join(explainRoot,'proj'))}));`);
+      assert.deepEqual(await evaluate('[...document.querySelectorAll("#files tr")].map(r=>[r.querySelector(".file-link").textContent,!!r.querySelector(".explained-flag")])'),[['node_modules',true],['src',false]]);
+      await evaluate('document.querySelector("#files .explained-flag").click();');
+      assert.equal(await evaluate('state.view'),'explained');
+      assert.equal(await evaluate('document.querySelector("#explained-list [data-id=node-modules]").open'),true,'The tag opens its entry');
+      // Narrow windows and large text keep the entries inside the page.
+      win.setSize(780,760);await settle();assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth'),'The Explained tab fits narrow windows');
+      win.webContents.setZoomFactor(2);await settle();assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth'),'The Explained tab fits 200% zoom');win.webContents.setZoomFactor(1);
+      win.setSize(1280,1000);await settle();
+      // A Quick scan has no tree, so the tab says a Full scan may find more.
+      await evaluate(`state.running=true;state.stats=null;state.explained=null;state.explainTags=null;window.driveScope.start({root:${JSON.stringify(explainRoot)},mode:'quick'});`);await waitFor('state.stats?.done===true && !state.running && state.explained!==null');
+      assert.equal(await evaluate('state.explained.tree'),false);
+      assert.match(await evaluate('document.getElementById("explained-note").textContent'),/Run a Full scan to find more\./);
+      await evaluate('state.explainOpen.clear();view("files");');
+    } finally {await fs.rm(explainRoot,{recursive:true,force:true});}
+    console.log('UI verification passed: scan and browse workflows, filters, exports, accessibility, layouts, cancelled/denied cleanup, changed-file rejection, protected and hardlinked rows, cleanup result card and journal, folder tree drill-down and map, the Explained tab with simulated copy and Windows pages, scan history and comparison, and exclusive report creation. Native dialogs and recycle calls are simulated; scan traversal and file preservation checks are real.');
   } finally {await fs.rm(root,{recursive:true,force:true});}
 }
 module.exports = {verifyUI};

@@ -17,6 +17,10 @@ Version 1.3 implements the first four additions below: folder drill-down with on
 
 **Storage composition.** The unreleased build adds a file-type breakdown by extension and a "Where the space went" panel that sets Windows' used space against the scanned bytes. The rest of this item, such as a treemap, remains a proposal. A compact breakdown of videos, archives, images, audio and other scanned content would add context. Existing category totals can support it. Keep scanned logical file sizes separate from Windows' allocated/used capacity; cloud placeholders, sparse files, hard links and permissions can make them differ. A folder treemap could follow once a complete scoped folder index exists.
 
+## Explaining the space (in progress)
+
+**Space Explainer.** The unreleased build adds an Explained tab: well-known space users found by the scan, what they are, whether they rebuild themselves, and the official way to shrink them. It runs no commands and opens only a fixed list of Windows pages. Next: a **Make-room planner** that turns a free-space goal into a ranked, non-overlapping checklist from what the scan knows (Recycle Bin, explained items, old large files, large applications) and measures progress from Windows' free space.
+
 ## Later: deeper cleanup assistance
 
 **An optional duplicate finder.** Group candidates by size before reading content; confirm equality with a complete hash. Make it a separate, cancellable task, because hashing can be slower and can hydrate cloud files. Keep the user in control of which copy stays. Do not automatically select duplicates, system files or app dependencies for deletion.
