@@ -10,7 +10,7 @@ The DriveScope mark is a drive disc cut into four folder blocks that pinwheel ar
 | `svg/mark-small-*.svg` | Wide-gap cut of the mark for 16 to 24 px use outside the app icon. |
 | `svg/wordmark-*.svg` | "DriveScope" as outlines. |
 | `svg/lockup-horizontal-*.svg`, `svg/lockup-stacked-*.svg` | Mark and wordmark together. |
-| `svg/app-icon.svg`, `svg/app-icon-{16,24,32,48}.svg` | The app icon: a rounded ink tile with the mark. 16 to 48 px are drawn on their own pixel grid. |
+| `svg/app-icon.svg`, `svg/app-icon-{16,24,32,48}.svg` | The app icon: a rounded metallic-black tile with the mark. 16 to 48 px are drawn on their own pixel grid. |
 | `png/` | App icon at 16 to 1024 px, mark at 512 px, horizontal lockups at 2x. |
 | `brand-board.png` | One-page overview with mockups (rendered once; the scripts do not rebuild it). |
 | `tools/` | Scripts that rebuild `svg/`, `png/` and the app's icon files. |
@@ -21,15 +21,16 @@ The files the app itself uses are `src/assets/icon.ico` (installer, executable, 
 
 | Role | Name | Hex | RGB |
 | --- | --- | --- | --- |
-| Tile and text on light | Ink | `#181a1d` | 24, 26, 29 |
+| Tile (metallic black) | Black, with a sheen from `#1d1f24` at the top-left corner through `#000000` | `#000000` | 0, 0, 0 |
 | Lit block on dark | Steel | `#a9c9ff` | 169, 201, 255 |
-| Other blocks on dark | Steel dim (steel at 55% over ink) | `#687a99` | 104, 122, 153 |
+| Other blocks on dark | Blue | `#4474dc` | 68, 116, 220 |
 | Lit block on light | Steel deep | `#2f5fb8` | 47, 95, 184 |
 | Text on dark | Paper | `#f2f3f6` | 242, 243, 246 |
+| Text and blocks on light | Black | `#000000` | 0, 0, 0 |
 
-Ink and steel are the app's own surface and accent (`src/style.css`). Contrast: steel on ink 10.4:1, steel dim on ink 4.0:1, steel deep on white 6.1:1, ink on white 17.4:1. The kit is screen-only; no CMYK or Pantone values were set.
+Steel is the app's own accent (`src/style.css`). There is no grey in the mark. The tile is the only gradient in the kit and every stop is close to black. Contrast: steel on black 12.5:1, blue on black 4.8:1, steel deep on white 6.1:1, black on white 21:1. The kit is screen-only; no CMYK or Pantone values were set.
 
-Use the **dark** variant on ink or any dark surface, the **light** variant on white or light surfaces, and **black** or **white** when only one colour is available (print, stamps, favicons with a fixed colour). In the one-colour versions all four blocks share the colour; the gaps carry the idea.
+Use the **dark** variant on black or any dark surface, the **light** variant on white or light surfaces, and **black** or **white** when only one colour is available (print, stamps, favicons with a fixed colour). In the one-colour versions all four blocks share the colour; the gaps carry the idea.
 
 ## Construction
 

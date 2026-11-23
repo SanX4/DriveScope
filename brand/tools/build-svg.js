@@ -63,10 +63,20 @@ function lockupStacked(variant) {
   return svgDoc(width, height, markBody(variant, 'full', `translate(${f(markX)} 0)`) + w.d);
 }
 
-// App icon: rounded tile in ink with the dark-variant mark scaled about the centre.
+// Metallic black tile: near-black with a soft sheen from the top-left corner and a faint lit rim. All stops stay
+// close to black (the brightest is #1d1f24), so it reads as polished black metal, not grey.
+function metalTile(inset, side, rx, rim) {
+  const defs = '<defs><linearGradient id="m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1d1f24"/><stop offset=".35" stop-color="#050506"/><stop offset=".7" stop-color="#000000"/><stop offset="1" stop-color="#0c0d10"/></linearGradient>' +
+    (rim ? '<linearGradient id="r" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity=".28"/><stop offset=".5" stop-color="#ffffff" stop-opacity=".03"/><stop offset="1" stop-color="#ffffff" stop-opacity=".1"/></linearGradient>' : '') + '</defs>';
+  const body = `<rect x="${inset}" y="${inset}" width="${side}" height="${side}" rx="${rx}" fill="url(#m)"/>`;
+  const edge = rim ? `<rect x="${inset + 1}" y="${inset + 1}" width="${side - 2}" height="${side - 2}" rx="${f(rx - 1)}" fill="none" stroke="url(#r)" stroke-width="2"/>` : '';
+  return defs + body + edge;
+}
+
+// App icon: rounded metallic black tile with the dark-variant mark scaled about the centre.
 function appIconSvg({ cut = 'full', inset = 8, k = 0.7 } = {}) {
   const side = 256 - 2 * inset, rx = f(side * 0.225);
-  const tile = `<rect x="${inset}" y="${inset}" width="${side}" height="${side}" rx="${rx}" fill="${COLOR.ink}"/>`;
+  const tile = metalTile(inset, side, rx, true);
   return svgDoc(256, 256, tile + markBody('dark', cut, `translate(128 128) scale(${k}) translate(-128 -128)`));
 }
 
@@ -79,7 +89,7 @@ const PX_ICONS = {
 };
 function appIconPxSvg(size) {
   const { inset, rx, ...cut } = PX_ICONS[size], v = VARIANTS.dark, side = size - 2 * inset;
-  const tile = `<rect x="${inset}" y="${inset}" width="${side}" height="${side}" rx="${rx}" fill="${COLOR.ink}"/>`;
+  const tile = metalTile(inset, side, rx, false);
   const blocks = pinwheelPx(size, cut).map((d, i) => `<path fill="${i === LIT ? v.lit : v.rest}" d="${d}"/>`).join('');
   return svgDoc(size, size, tile + blocks);
 }
