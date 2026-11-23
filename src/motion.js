@@ -39,6 +39,28 @@
     Spring,
     finish: () => {for (const spring of springs) spring.finish();},
     active: () => [...springs].filter(spring => spring.active).length,
+    // A highlight that flows between stacked cards: the leading edge runs ahead and the trailing edge follows, so it
+    // stretches toward the next card and then settles. Size comes from top/height (never a scale), and positions are
+    // snapped to whole device pixels, so borders and rounded corners stay crisp at every frame.
+    stretch(element, group, selected) {
+      let initialized = false, tv = 0, bv = 0, origin = 0;
+      // Snap in page coordinates (the group itself may sit on a fractional pixel), then convert back.
+      const snap = v => Math.round((v + origin) * devicePixelRatio) / devicePixelRatio - origin;
+      const paint = () => {const t = snap(tv), b = snap(bv); element.style.transform = `translateY(${t}px)`; element.style.height = Math.max(0, b - t) + 'px';};
+      const top = new Spring([0], ([v]) => {tv = v; paint();}), bottom = new Spring([0], ([v]) => {bv = v; paint();});
+      const FAST = .2, SLOW = .36;
+      const update = immediate => {
+        const button = selected(); if (!button || !button.offsetHeight) return;
+        const box = group.getBoundingClientRect(), target = button.getBoundingClientRect(); origin = box.top + group.clientTop;
+        const t = target.top - origin, b = t + target.height, down = t >= top.target[0];
+        element.style.top = '0'; element.style.bottom = 'auto';
+        const snapNow = immediate || !initialized; initialized = true;
+        top.omega = 2 * Math.PI / (down ? SLOW : FAST); bottom.omega = 2 * Math.PI / (down ? FAST : SLOW);
+        top.to([t], snapNow); bottom.to([b], snapNow);
+      };
+      new ResizeObserver(() => update(true)).observe(group);
+      return {update, springs: [top, bottom]};
+    },
     indicator(element, group, selected) {
       let initialized = false;
       element.style.top='0';element.style.bottom='auto';
