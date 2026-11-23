@@ -16,6 +16,8 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLaun
   const settle = async () => {await evaluate('driveMotion.finish();document.getAnimations().filter(a=>Number.isFinite(a.effect.getComputedTiming().endTime)).forEach(a=>a.finish());'); await delay(350);};
   for (let i = 0; i < 100; i++) {if (await evaluate('state.drives.length > 0')) break; await delay(250);}
   assert.ok(await evaluate('state.drives.length > 0'), 'Real drive discovery');
+  // The verification profile keeps what earlier runs stored; the checks start from the defaults (treemap, three rings).
+  await evaluate('try{localStorage.removeItem("drivescope.mapStyle");localStorage.removeItem("drivescope.sunburstDepth");}catch{}state.mapStyle="treemap";state.sunburstDepth=3;');
   for(let i=0;i<100;i++) {if(await evaluate('!state.operating')) break;await delay(50);}
   assert.ok(await evaluate('!document.getElementById("scan").disabled'), 'Scan enabled');
     assert.equal(await evaluate('document.getElementById("used-percent").firstChild.nodeValue'), await evaluate('Math.round((state.drive.total-state.drive.free)/state.drive.total*100)+"%"'), 'Capacity summary reflects the selected drive');
@@ -335,6 +337,91 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLaun
       await evaluate('document.getElementById("review-folder").click();');await waitFor('!state.browsing && !!state.detail');
       assert.equal(await evaluate('state.view'),'folders');assert.equal(await evaluate('state.detail.scope'),path.join(mapRoot,'Big'));
       await evaluate('leaveFolder();view("map");');
+      // Sunburst: a second way to draw the same tree, with a depth control. Opening folders is still instant.
+      await evaluate('try{localStorage.removeItem("drivescope.mapStyle");localStorage.removeItem("drivescope.sunburstDepth");}catch{}');
+      assert.equal(await evaluate('document.getElementById("map-style-treemap").getAttribute("aria-pressed")'),'true','The treemap is the default style');
+      assert.equal(await evaluate('document.getElementById("sunburst-depth").hidden'),true,'The ring control belongs to the sunburst');
+      await evaluate('document.getElementById("map-style-sunburst").click();');
+      assert.equal(await evaluate('state.mapStyle'),'sunburst');
+      assert.equal(await evaluate('document.getElementById("map-style-sunburst").getAttribute("aria-pressed")+document.getElementById("map-style-treemap").getAttribute("aria-pressed")'),'truefalse');
+      assert.equal(await evaluate('document.getElementById("sunburst-depth").hidden'),false);
+      assert.equal(await evaluate('document.querySelectorAll("#map .tile").length'),0,'The tiles give way to the chart');
+      assert.equal(await evaluate('localStorage.getItem("drivescope.mapStyle")'),'sunburst','The choice is remembered for next time');
+      assert.match(await evaluate('document.getElementById("map").getAttribute("aria-label")'),/^Sunburst map of /);
+      const ringOf='Number(g.getAttribute("class").match(/sb-r(\\d)/)[1])';
+      const arcsAt=()=>evaluate(`(()=>{const box=document.getElementById('map').getBoundingClientRect();return {w:box.width,h:box.height,centre:document.querySelector('#map .sb-centre')?.getAttribute('aria-label')||'',arcs:[...document.querySelectorAll('#map .sb-arc')].map(g=>{const r=g.getBoundingClientRect();return {id:g.dataset.id,ring:${ringOf},label:g.getAttribute('aria-label'),role:g.getAttribute('role'),tab:g.getAttribute('tabindex'),d:g.querySelector('path').getAttribute('d'),inside:r.left>=box.left-1&&r.top>=box.top-1&&r.right<=box.right+1&&r.bottom<=box.bottom+1}})}})()`);
+      let burst=await arcsAt();
+      assert.deepEqual(burst.arcs.filter(a=>a.ring===1).map(a=>a.label),['Big, 24.0 MB, 35%','Media, 24.0 MB, 35%','Games, 15.0 MB, 22%','Docs, 6.0 MB, 9%'],'Ring 1 runs largest first, equal sizes by name');
+      assert.deepEqual(burst.arcs.filter(a=>a.ring===1).map(a=>a.role),['button','button','button','button']);
+      assert.deepEqual(burst.arcs.filter(a=>a.ring===2).map(a=>a.label.split(',')[0]+'>'+a.label.split(', in ')[1]),['Files in this folder>Big','Films>Media','Music>Media','Files in this folder>Media','pak>Games','Files in this folder>Games','Files in this folder>Docs','1 smaller item>Docs'],'Ring 2 is the contents of ring 1, parent by parent');
+      assert.ok(burst.arcs.every(a=>a.d&&!/NaN/.test(a.d)&&a.inside),'Every arc is a real shape inside the chart');
+      assert.equal(await evaluate('document.querySelectorAll("#map .sb-arcs [tabindex=\'0\']").length'),1,'One arc is the tab stop');
+      assert.equal(await evaluate('document.querySelector("#map .sb-arcs [tabindex=\'0\']").getAttribute("aria-label")'),'Big, 24.0 MB, 35%','It is the largest');
+      assert.equal(await evaluate('document.querySelectorAll("#map .sb-arc:not([role=button])").length'),await evaluate('[...document.querySelectorAll("#map .sb-arc")].filter(g=>/Files in this folder|Smaller folders|smaller item/.test(g.getAttribute("aria-label"))).length'),'Only folders and files are buttons; the summary arcs are labelled images');
+      assert.ok(await evaluate('document.querySelectorAll("#map .sb-labels text").length')>=2,'Arcs that are large enough carry their names');
+      assert.match(burst.centre,/^[^,]+, 69\.0 MB$/,'The centre names the folder and its size');
+      assert.equal(await evaluate('document.getElementById("sunburst-depth").querySelector("[aria-pressed=true]").dataset.depth'),'3','Three rings by default');
+      assert.match(await evaluate('document.getElementById("map-note").textContent'),/arcs in 3 rings for 69\.0 MB/);
+      await evaluate('document.getElementById("dismiss-notice").click();document.querySelector(".view-tabs").scrollIntoView({block:"start"});');
+      await settle();await fs.writeFile(path.join(shots,'DriveScope-sunburst.png'),(await win.webContents.capturePage()).toPNG());
+      // The depth control: one ring up to the most the tree has.
+      for(const [depth,rings] of [[1,1],[2,2],[3,3],[4,3]]) {
+        await evaluate(`(()=>{const b=document.querySelector('#sunburst-depth [data-depth="${depth}"]');b.focus();b.click();})()`);
+        assert.equal(await evaluate(`Math.max(...[...document.querySelectorAll("#map .sb-arc")].map(g=>${ringOf}))`),rings,`Depth ${depth} draws ${rings} ring(s)`);
+        assert.equal(await evaluate('document.querySelector("#sunburst-depth [aria-pressed=true]").dataset.depth'),String(depth));
+        assert.equal(await evaluate('localStorage.getItem("drivescope.sunburstDepth")'),String(depth));
+      }
+      assert.equal(await evaluate('document.activeElement.dataset.depth'),'4','Focus stays on the control that was used');
+      await evaluate('document.querySelector("#sunburst-depth [data-depth=\'2\']").click();');
+      assert.equal(await evaluate('window.__explores'),2,'Changing the view and depth started no folder scan (the two before were the exact reviews)');
+      // Clicking an arc opens that folder at once; the centre goes up; the breadcrumbs and summary follow.
+      assert.equal(await evaluate('(()=>{document.querySelector("#map .sb-arc[data-id=\'1\']").dispatchEvent(new MouseEvent("click",{bubbles:true}));return document.querySelector("#map .sb-arcs").hasAttribute("transform");})()'),true,'The chart grows in');
+      assert.equal(await evaluate('state.tree.nodes[state.node].name'),'Media');
+      assert.deepEqual((await arcsAt()).arcs.filter(a=>a.ring===1).map(a=>a.label.split(',')[0]),['Films','Music','Files in this folder']);
+      assert.equal(await evaluate('document.activeElement.id'),'map','Focus moves to the map so the new location is announced');
+      assert.match((await arcsAt()).centre,/^Up to .+\. Current folder Media, 24\.0 MB$/,'The centre names where it goes');
+      assert.equal(await evaluate('[...document.querySelectorAll("#breadcrumbs button")].map(b=>b.textContent).join("|")'),mapRoot+'|Media');
+      assert.equal(await evaluate('window.__explores'),2,'Opening an arc starts no folder scan');
+      await evaluate('document.querySelector("#map .sb-centre").dispatchEvent(new MouseEvent("click",{bubbles:true}));');
+      assert.equal(await evaluate('state.node'),0,'The centre goes up one level');
+      assert.equal(await evaluate('document.querySelector("#map .sb-centre").getAttribute("role")'),'img','The scan root has nowhere to go up to');
+      // Keyboard: the arrow keys walk the arcs, Enter opens, Escape goes up.
+      const press=key=>evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:${JSON.stringify(key)},bubbles:true,cancelable:true}));document.activeElement.getAttribute('aria-label')`);
+      await evaluate('document.querySelector("#map .sb-arcs [tabindex=\'0\']").focus();');
+      assert.match(await evaluate('document.activeElement.getAttribute("aria-label")'),/^Big,/);
+      assert.match(await press('ArrowRight'),/^Media,/);assert.match(await press('ArrowRight'),/^Games,/);assert.match(await press('ArrowLeft'),/^Media,/);
+      assert.match(await press('ArrowDown'),/^Films,/,'Down goes to the largest folder inside');
+      assert.match(await press('ArrowRight'),/^Music,/);
+      assert.match(await press('ArrowUp'),/^Media,/,'Up goes back to the folder it is in');
+      assert.match(await press('End'),/^Docs,/);assert.match(await press('Home'),/^Big,/);assert.match(await press('ArrowLeft'),/^Docs,/,'The ring wraps round');
+      assert.equal(await evaluate('document.querySelectorAll("#map .sb-arcs [tabindex=\'0\']").length+":"+document.activeElement.getAttribute("tabindex")'),'1:0','The tab stop follows the focus');
+      assert.match(await press('Home'),/^Big,/);await press('ArrowRight');
+      assert.ok(await evaluate('document.querySelector("#map .sb-focus").getAttribute("d").length>10'),'The focused arc gets a visible outline');
+      assert.equal(await evaluate('document.querySelector("#map .sb-centre-name").textContent'),'Media','The centre shows the focused arc');
+      await press('Enter');assert.equal(await evaluate('state.tree.nodes[state.node].name'),'Media','Enter opens the folder');
+      assert.equal(await evaluate('document.activeElement.id'),'map');
+      await evaluate('document.querySelector("#map .sb-arcs [tabindex=\'0\']").focus();');await press('Escape');
+      assert.equal(await evaluate('state.node'),0,'Escape goes up a level');
+      // Reduced motion: no growing in, so nothing is left half-drawn.
+      const emulateMotion=async value=>{if(!win.webContents.debugger.isAttached()) win.webContents.debugger.attach('1.3');await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value}]});};
+      await emulateMotion('reduce');
+      assert.equal(await evaluate('(()=>{document.querySelector("#map .sb-arc[data-id=\'1\']").dispatchEvent(new MouseEvent("click",{bubbles:true}));return document.querySelector("#map .sb-arcs").hasAttribute("transform");})()'),false,'With reduced motion the chart does not animate');
+      await emulateMotion('no-preference');
+      await evaluate('openNode(0);');await settle();
+      assert.equal(await evaluate('document.querySelector("#map .sb-arcs").hasAttribute("transform")'),false,'The animation ends at the exact size');
+      // Narrow windows and 200% zoom, at the most rings.
+      await evaluate('document.querySelector("#sunburst-depth [data-depth=\'4\']").click();');
+      win.setSize(780,760);await settle();
+      assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth'),'The sunburst fits narrow windows');
+      burst=await arcsAt();assert.ok(burst.arcs.length>=8&&burst.arcs.every(a=>a.inside),'The sunburst is redrawn inside the narrow box');
+      await fs.writeFile(path.join(shots,'DriveScope-sunburst-narrow.png'),(await win.webContents.capturePage()).toPNG());
+      win.webContents.setZoomFactor(2);await settle();assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth'),'The sunburst fits 200% zoom');
+      assert.ok((await arcsAt()).arcs.every(a=>a.inside),'The sunburst stays inside the box at 200% zoom');win.webContents.setZoomFactor(1);
+      win.setSize(1280,1000);await settle();
+      await evaluate('document.getElementById("map-style-treemap").click();');
+      assert.equal(await evaluate('document.querySelectorAll("#map svg").length+":"+(document.querySelectorAll("#map .tile").length>0)'),'0:true','Switching back draws the tiles');
+      assert.equal(await evaluate('localStorage.getItem("drivescope.mapStyle")'),'treemap');
+      await evaluate('document.querySelector("#sunburst-depth [data-depth=\'3\']").click();');
       // Narrow windows and large text keep the map inside the page.
       win.setSize(780,760);await settle();
       assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth'),'The map fits narrow windows');
@@ -346,6 +433,10 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLaun
       assert.equal(await evaluate('state.tree'),null,'A Quick scan sends no tree');
       assert.equal(await evaluate('document.querySelectorAll("#map .tile").length'),0);
       assert.match(await evaluate('document.getElementById("map-note").textContent'),/Full scan/);
+      await evaluate('document.getElementById("map-style-sunburst").click();');
+      assert.equal(await evaluate('document.querySelectorAll("#map svg").length+":"+document.getElementById("sunburst-depth").hidden'),'0:true','Without a tree the sunburst draws nothing and offers no rings');
+      assert.match(await evaluate('document.getElementById("map-note").textContent'),/Full scan/);
+      await evaluate('document.getElementById("map-style-treemap").click();');
       // Starting a scan forgets the old tree at once (this one scans the small test drive and scope used above).
       await evaluate(`state.running=true;state.stats=null;window.driveScope.start({root:${JSON.stringify(mapRoot)},mode:'full'});`);await waitFor('state.stats?.done===true && !state.running');
       assert.notEqual(await evaluate('state.tree'),null);
@@ -569,7 +660,7 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLaun
       assert.match(await evaluate('document.getElementById("explained-note").textContent'),/Run a Full scan to find more\./);
       await evaluate('state.explainOpen.clear();view("files");');
     } finally {await fs.rm(explainRoot,{recursive:true,force:true});}
-    console.log('UI verification passed: scan and browse workflows, filters, exports, accessibility, layouts, cancelled/denied cleanup, changed-file rejection, protected and hardlinked rows, cleanup result card and journal, folder tree drill-down and map, the Explained tab with simulated copy and Windows pages, scan history and comparison, and exclusive report creation. Native dialogs and recycle calls are simulated; scan traversal and file preservation checks are real.');
+    console.log('UI verification passed: scan and browse workflows, filters, exports, accessibility, layouts, cancelled/denied cleanup, changed-file rejection, protected and hardlinked rows, cleanup result card and journal, folder tree drill-down and the treemap and sunburst maps, the Explained tab with simulated copy and Windows pages, scan history and comparison, and exclusive report creation. Native dialogs and recycle calls are simulated; scan traversal and file preservation checks are real.');
   } finally {await fs.rm(root,{recursive:true,force:true});}
 }
 module.exports = {verifyUI};
