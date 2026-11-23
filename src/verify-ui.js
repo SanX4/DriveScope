@@ -521,7 +521,7 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLaun
       addTestDrive(explainRoot,[]);
       win.setSize(1280,1000);await settle();
       await evaluate('state.detail=null;state.trail=[];state.explainOpen.clear();view("files");');
-      await evaluate(`state.running=true;state.stats=null;window.driveScope.start({root:${JSON.stringify(explainRoot)},mode:'full'});`);await waitFor('state.stats?.done===true && !state.running');
+      await evaluate(`state.running=true;state.stats=null;state.explained=null;state.explainTags=null;window.driveScope.start({root:${JSON.stringify(explainRoot)},mode:'full'});`);await waitFor('state.stats?.done===true && !state.running');
       await waitFor('state.explained!==null');
       assert.deepEqual(await evaluate('state.explained.findings.map(g=>[g.id,g.count,g.total])'),[['node-modules',1,5*MiB],['npm-cache',1,2*MiB],['rust-target',1,2*MiB]],'Known places are found once each; the nested node_modules and the target without Cargo.toml are not listed');
       assert.equal(await evaluate('state.explained.tree'),true);
@@ -564,7 +564,7 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLaun
       win.webContents.setZoomFactor(2);await settle();assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth'),'The Explained tab fits 200% zoom');win.webContents.setZoomFactor(1);
       win.setSize(1280,1000);await settle();
       // A Quick scan has no tree, so the tab says a Full scan may find more.
-      await evaluate(`state.running=true;state.stats=null;window.driveScope.start({root:${JSON.stringify(explainRoot)},mode:'quick'});`);await waitFor('state.stats?.done===true && !state.running && state.explained!==null');
+      await evaluate(`state.running=true;state.stats=null;state.explained=null;state.explainTags=null;window.driveScope.start({root:${JSON.stringify(explainRoot)},mode:'quick'});`);await waitFor('state.stats?.done===true && !state.running && state.explained!==null');
       assert.equal(await evaluate('state.explained.tree'),false);
       assert.match(await evaluate('document.getElementById("explained-note").textContent'),/Run a Full scan to find more\./);
       await evaluate('state.explainOpen.clear();view("files");');
