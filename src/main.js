@@ -332,7 +332,7 @@ app.whenReady().then(async () => {
   if (verify) {
     try {
       const {verifyUI} = require('./verify-ui');
-      await verifyUI(win, app, {dialog, shell, setCopy: fn => {copyText = fn;}, setLauncher: fn => {launchTool = fn;}, addTestDrive: (root, apps = []) => {knownDrives.push({root, label: 'Test fixture', total: 1024 ** 3, free: 1024 ** 3}); testApplications.set(root, apps);}});
+      await verifyUI(win, app, {dialog, shell, setCopy: fn => {copyText = fn;}, setLauncher: fn => {launchTool = fn;}, addTestDrive: (root, apps = []) => {const drive = {root, label: 'Test fixture', total: 1024 ** 3, free: 1024 ** 3}; knownDrives.push(drive); testApplications.set(root, apps); return drive;}});
       app.exit(0);
     } catch (e) {console.error(e); app.exit(1);}
   }

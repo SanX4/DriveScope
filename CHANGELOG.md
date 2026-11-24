@@ -4,6 +4,22 @@ User-facing notes. Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Scan history, simpler and visual
+
+- **"Since the last scan" is now a bar instead of a list of figures.** One line says what changed ("+12.9 GB since
+  Nov 23", red when the drive grew, green when space was freed) above a bar of the drive: what was used before, what
+  was added (red), what was freed (green, hatched) and the free space. The bar flows from the old fill to the new one
+  when the block comes into view, and shows the final state at once with reduced motion.
+- **Folders are short bars.** The three that grew most and the three that shrank most show a bar of their own size,
+  with the part that grew or went away coloured, and just the change as text; **Show more** reveals the rest. Before and
+  after sizes and "not fully read" (a dotted name) moved into tooltips. The other figures (data found, files, space on
+  disk, Windows' used and free space) are under **Details**. Every bar has a text label carrying the same numbers.
+- **Nothing became less honest.** A folder that is among the largest in only one of the two scans is still a lower bound:
+  it shows "≥" and a striped bar. A folder scan, or a drive that reported no size, compares the data found instead of
+  the drive's used space.
+- **Earlier scans** shows the newest four with a small bar of how full the drive was (**Show all** for the rest). What is
+  stored and compared is unchanged, and so are **Remember finished scans on this PC** and the two-click **Clear history**.
+
 ### Sunburst map
 
 - **The Map tab can draw the folder tree as a sunburst.** A new **Treemap | Sunburst** switch sits above the map. In the
