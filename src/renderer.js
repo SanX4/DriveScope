@@ -206,25 +206,93 @@ async function refreshBin() {
   } catch {}
 }
 // "Since the last scan" and the list of earlier scans. The summaries are made and kept by the main process.
-function hideHistory() {$('history').hidden = true; resetClearHistory();}
+// The block is mostly bars: the change in the drive's used space (growth red, freed space green and hatched), and for each
+// folder the share of it that grew or went away. Every figure is also text, and the details sit in tooltips and a Details row.
+let historyView = {expandedChanges: false, expandedPast: false}, viewWatch = null, capSpring = null;
+function hideHistory() {viewWatch?.disconnect(); viewWatch = null; $('history').hidden = true; resetClearHistory();}
 const when = at => new Date(at).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'});
+const shortWhen = at => {const d = new Date(at); return d.toLocaleString(undefined, d.getFullYear() === new Date().getFullYear() ? {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'} : {dateStyle: 'medium', timeStyle: 'short'});};
 const signed = n => n > 0 ? '+' + size(n) : n < 0 ? '−' + size(-n) : 'no change';
 const signedCount = n => n > 0 ? '+' + n.toLocaleString() : n < 0 ? '−' + (-n).toLocaleString() : 'no change';
+const baseName = p => p.slice(Math.max(p.lastIndexOf('\\'), p.lastIndexOf('/')) + 1) || p;
 const scanKind = e => `${e.mode === 'full' ? 'Full' : 'Quick'} scan of ${e.whole ? 'the whole drive' : e.scope}`;
-function changeItem(r) {
-  const li = document.createElement('li'), cut = Math.max(r.path.lastIndexOf('\\'), r.path.lastIndexOf('/'));
-  const name = document.createElement('span'); name.className = 'name'; name.textContent = r.path.slice(cut + 1) || r.path; name.title = r.path;
-  const amount = document.createElement('span'); amount.className = 'amount'; amount.textContent = (r.atLeast ? 'at least ' : '') + signed(r.delta);
-  const detail = document.createElement('span'); detail.className = 'detail';
-  detail.textContent = (r.status === 'new' ? 'new among the largest folders' : r.status === 'dropped' ? 'no longer among the largest folders' : `${size(r.before)} → ${size(r.after)}`) + (r.partial ? ' · not fully read' : '');
-  li.append(name, amount, detail); return li;
+const percent = v => Math.round(Math.max(0, v) * 10000) / 100 + '%';
+const part = (cls, share) => {const i = document.createElement('i'); i.className = cls; i.dataset.share = String(share); i.style.width = '0%'; return i;};
+const node = (tag, cls, content) => {const e = document.createElement(tag); e.className = cls; e.textContent = content; return e;};
+// Bars start empty (or at the old fill) and grow once the block is on screen. Reduced motion shows the final state at once.
+function whenSeen(box, play) {
+  viewWatch?.disconnect(); viewWatch = null;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches || !('IntersectionObserver' in window)) {play(); return;}
+  viewWatch = new IntersectionObserver(entries => {if (entries.some(e => e.isIntersecting)) {viewWatch.disconnect(); viewWatch = null; play();}}, {threshold: .15});
+  viewWatch.observe(box);
+}
+function paintCap([kept, added, freed]) {const bar = $('cap-bar'); bar.children[0].style.width = percent(kept); bar.children[1].style.width = percent(added); bar.children[2].style.width = percent(freed);}
+function playCapBar(shares, from) {
+  capSpring ||= new driveMotion.Spring([0, 0, 0], paintCap, .55);
+  capSpring.to([from, 0, 0], true);   // start at the old fill ...
+  capSpring.to(shares);                // ... and flow to the new one
+}
+function playRows(list) {
+  [...list.children].forEach((li, i) => li.style.setProperty('--d', Math.min(i, 5) * 60 + 'ms'));
+  requestAnimationFrame(() => requestAnimationFrame(() => {for (const i of list.querySelectorAll('i[data-share]')) i.style.width = percent(Number(i.dataset.share));}));
+}
+function changeItem(r, index) {
+  const li = document.createElement('li'), bar = historyBars.rowBar(r), label = historyBars.describeRow(r, size);
+  li.className = bar.kind; li.title = label; li.dataset.extra = String(index >= historyBars.SHOWN);
+  const track = document.createElement('span'); track.className = 'rb' + (bar.bound ? ' bound' : ''); track.setAttribute('role', 'img'); track.setAttribute('aria-label', label);
+  track.append(part('keep', bar.keep), part('change', bar.change));
+  li.append(node('span', 'name' + (r.partial ? ' partial' : ''), baseName(r.path)), track, node('span', 'amount', historyBars.amount(r.delta, size, bar.bound)));
+  return li;
+}
+function pastItem(e, current) {
+  const li = document.createElement('li'), used = historyBars.usedShare(e);
+  li.title = `${scanKind(e)} · ${when(e.at)} · ${size(e.bytes)} scanned` + (Number.isFinite(e.free) ? ` · ${size(e.free)} free of ${size(e.total)}` : '');
+  li.append(node('span', 'when', shortWhen(e.at)));
+  if (current && e.at === current.at) li.append(node('span', 'tag', 'this scan'));
+  li.append(node('span', 'kind', (e.mode === 'full' ? 'Full' : 'Quick') + (e.whole ? '' : ' · ' + baseName(e.scope))), node('span', 'amount', size(e.bytes) + (Number.isFinite(e.free) ? ' · ' + size(e.free) + ' free' : '')));
+  if (used != null) {const track = document.createElement('span'); track.className = 'mini'; track.setAttribute('role', 'img'); track.setAttribute('aria-label', `Drive ${Math.round(used * 100)}% used then`); track.append(part('fill', used)); li.append(track);}
+  return li;
+}
+const PAST_SHOWN = 4;
+function applyExpansion() {
+  const extra = [...$('grew').children, ...$('shrank').children].filter(li => li.dataset.extra === 'true');
+  for (const li of extra) li.hidden = !historyView.expandedChanges;
+  const more = $('more-changes'); more.hidden = !extra.length; more.setAttribute('aria-expanded', String(historyView.expandedChanges));
+  more.textContent = historyView.expandedChanges ? 'Show fewer' : `Show ${extra.length} more`;
+  const past = [...$('past').children].slice(PAST_SHOWN);
+  for (const li of past) li.hidden = !historyView.expandedPast;
+  const morePast = $('more-past'); morePast.hidden = !past.length; morePast.setAttribute('aria-expanded', String(historyView.expandedPast));
+  morePast.textContent = historyView.expandedPast ? 'Show fewer' : `Show all ${past.length + PAST_SHOWN}`;
 }
 function renderHistory(h) {
   const box = $('history'), c = h.comparison, now = h.current;
-  if (!now && !h.entries.length) {box.hidden = true; return;}
-  box.hidden = false;
+  if (!now && !h.entries.length) {hideHistory(); return;}
+  box.hidden = false; historyView = {expandedChanges: false, expandedPast: false};
   $('since-block').hidden = !now;
+  const players = [];
   if (now) {
+    const bar = c ? historyBars.capacityBar(h.previous, now, c) : null, head = $('since-headline'), notes = [];
+    let shares = null, from = 0, used = null;
+    if (bar) {
+      const since = historyBars.sinceLabel(c.since, c.now);
+      head.textContent = bar.delta ? `${historyBars.amount(bar.delta, size)} ${since}` : `No change ${since}`;
+      head.className = bar.delta > 0 ? 'up' : bar.delta < 0 ? 'down' : '';
+      shares = [bar.kept, bar.added, bar.freed]; from = bar.from;
+      $('cap-left').textContent = bar.basis === 'drive' ? `Used ${size(bar.used)} of ${size(bar.total)}` : `${size(bar.used)} found`;
+      $('cap-right').textContent = bar.basis === 'drive' ? `${size(bar.free)} free` : '';
+      $('cap-bar').setAttribute('aria-label', historyBars.describeBar(bar, size));
+    } else {
+      // The first scan of this kind: nothing to compare, but a whole drive still shows how full it is.
+      head.textContent = `First ${now.mode === 'full' ? 'Full' : 'Quick'} scan${now.whole ? '' : ' of ' + baseName(now.scope)} on record`; head.className = '';
+      used = historyBars.usedShare(now);
+      if (now.whole && used != null) {
+        shares = [used, 0, 0];
+        $('cap-left').textContent = `Used ${size(now.total - now.free)} of ${size(now.total)}`; $('cap-right').textContent = `${size(now.free)} free`;
+        $('cap-bar').setAttribute('aria-label', `Used ${size(now.total - now.free)} of ${size(now.total)}`);
+      }
+      notes.push(`Scan ${now.whole ? 'this drive' : 'it'} again later to see what changed.`);
+    }
+    $('cap-bar').hidden = !shares; $('cap-legend').hidden = !shares;
     const rows = [];
     if (c) {
       rows.push(['Data found by the scan', `${signed(c.bytes)} · now ${size(now.bytes)}`], ['Files', `${signedCount(c.files)} · now ${now.files.toLocaleString()}`]);
@@ -232,30 +300,30 @@ function renderHistory(h) {
       if (c.used != null) rows.push(['Used on the drive (Windows)', signed(c.used)]);
       if (c.free != null) rows.push(['Free space on the drive', `${signed(c.free)} · now ${size(now.free)}`]);
     }
-    $('since').replaceChildren(...rows.flatMap(([label, value]) => {const dt = document.createElement('dt'); dt.textContent = label; const dd = document.createElement('dd'); dd.textContent = value; return [dt, dd];}));
+    $('since').replaceChildren(...rows.flatMap(([label, value]) => [node('dt', '', label), node('dd', '', value)]));
+    $('since-details').hidden = !c; $('since-details').open = false;
+    $('since-fine').textContent = c ? `Compared with the ${scanKind(h.previous)} of ${when(c.since)}. Folder changes cover the 200 largest folders of each scan, and nested folders overlap. ≥ marks a lower bound: that folder is among the largest in only one of the two scans, so it changed by at least that much. Dotted names were not fully read.` : '';
     $('since-folders').hidden = !c || !(c.growing.length || c.shrinking.length);
     $('grew-block').hidden = !c || !c.growing.length; $('shrank-block').hidden = !c || !c.shrinking.length;
     $('grew').replaceChildren(...(c ? c.growing : []).map(changeItem)); $('shrank').replaceChildren(...(c ? c.shrinking : []).map(changeItem));
-    const notes = [];
-    if (c) {
-      notes.push(`Compared with the ${scanKind(h.previous)} of ${when(c.since)}.`, 'Folder changes cover the 200 largest folders of each scan, and nested folders overlap.');
-      if (!c.growing.length && !c.shrinking.length) notes.push('No folder among them changed in size.');
-      if (!c.sameExclusions) notes.push('The excluded folders are not the same as in that scan, which can change the figures.');
-    } else notes.push(`This is the first ${scanKind(now)} that DriveScope has on record for this drive, so there is nothing to compare it with yet.`);
+    if (c && !c.growing.length && !c.shrinking.length) notes.push('No folder among the largest changed in size.');
+    if (c && !c.sameExclusions) notes.push('The excluded folders are not the same as in that scan, which can change the figures.');
     if (!h.saved) notes.push(`This scan could not be added to the history${h.saveError ? ' (' + h.saveError + ')' : ''}, so the next scan cannot be compared with it.`);
-    $('since-note').textContent = notes.join(' ');
+    $('since-note').textContent = notes.join(' '); $('since-note').hidden = !notes.length;
+    if (shares) {capSpring?.to([0, 0, 0], true); players.push(() => playCapBar(shares, from));}
+    players.push(() => {playRows($('grew')); playRows($('shrank'));});
   }
-  $('past').replaceChildren(...h.entries.map(e => {
-    const li = document.createElement('li'), date = document.createElement('span'); date.className = 'when'; date.textContent = when(e.at) + (now && e.at === now.at ? ' · this scan' : '');
-    const what = document.createElement('span'); what.className = 'what'; what.textContent = scanKind(e); what.title = e.scope;
-    const amount = document.createElement('span'); amount.className = 'amount'; amount.textContent = `${size(e.bytes)} scanned` + (Number.isFinite(e.free) ? ` · ${size(e.free)} free` : '');
-    li.append(date, what, amount); return li;
-  }));
+  $('past').replaceChildren(...h.entries.map(e => pastItem(e, now)));
+  players.push(() => playRows($('past')));
+  applyExpansion();
   $('remember-scans').checked = h.enabled !== false;
-  const pastNote = `${h.entries.length.toLocaleString()} scan${h.entries.length === 1 ? '' : 's'} on record for this drive (the newest 20 are kept). They stay on this PC and include folder names.${h.enabled === false ? ' New scans are not being remembered (see Scan scope & exclusions).' : ''}`;
+  const pastNote = `${h.entries.length.toLocaleString()} scan${h.entries.length === 1 ? '' : 's'} kept on this PC, with folder names (the newest 20).${h.enabled === false ? ' New scans are not being remembered (see Scan scope & exclusions).' : ''}`;
   $('past-note').textContent = pastNote; $('past-note').dataset.text = pastNote; resetClearHistory();
   $('clear-history').disabled = !h.entries.length;
+  whenSeen(box, () => players.forEach(play => play()));
 }
+$('more-changes').onclick = () => {historyView.expandedChanges = !historyView.expandedChanges; applyExpansion(); if (historyView.expandedChanges) {playRows($('grew')); playRows($('shrank'));}};
+$('more-past').onclick = () => {historyView.expandedPast = !historyView.expandedPast; applyExpansion(); if (historyView.expandedPast) playRows($('past'));};
 async function refreshHistory() {
   const root = state.drive?.root, stats = state.stats;
   if (!root || !stats?.done || stats.cancelled) return;

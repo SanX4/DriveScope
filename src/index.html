@@ -41,16 +41,21 @@
   <section id="history" class="breakdown history" aria-label="Scan history" hidden>
     <div id="since-block">
       <h2>Since the last scan</h2>
-      <dl id="since"></dl>
+      <div class="since-head"><strong id="since-headline"></strong><span id="since-sub" class="muted-line"></span></div>
+      <div id="cap-bar" class="cap-bar"><i class="seg kept"></i><i class="seg add"></i><i class="seg gone"></i></div>
+      <div id="cap-legend" class="cap-legend"><span id="cap-left"></span><span id="cap-right"></span></div>
       <div id="since-folders" class="since-folders">
         <div id="grew-block"><h3>Grew most</h3><ol id="grew" class="changes"></ol></div>
         <div id="shrank-block"><h3>Shrank most</h3><ol id="shrank" class="changes"></ol></div>
       </div>
+      <button id="more-changes" class="link-button" type="button" aria-expanded="false" hidden></button>
       <p id="since-note" class="muted"></p>
+      <details id="since-details" class="since-details"><summary>Details</summary><dl id="since"></dl><p id="since-fine" class="muted"></p></details>
     </div>
-    <div>
+    <div id="past-block">
       <h2>Earlier scans</h2>
       <ol id="past" class="past"></ol>
+      <button id="more-past" class="link-button" type="button" aria-expanded="false" hidden></button>
       <p id="past-note" class="muted" aria-live="polite"></p>
       <button id="clear-history" class="small-button" type="button">Clear history</button>
     </div>
@@ -90,5 +95,5 @@
   <p class="scan-details">Scans one drive at a time. Inaccessible items and links are skipped.</p>
   <div id="notice" role="alert" hidden><span id="notice-text"></span><button id="dismiss-notice" aria-label="Dismiss notification">×</button></div>
 </main>
-<script src="motion.js"></script><script src="filters.js"></script><script src="breakdown.js"></script><script src="protection.js"></script><script src="folder-tree.js"></script><script src="treemap.js"></script><script src="sunburst.js"></script><script src="drive-list.js"></script><script src="map-view.js"></script><script src="sunburst-view.js"></script><script src="space-explainer.js"></script><script src="explained-view.js"></script><script src="renderer.js"></script>
+<script src="motion.js"></script><script src="filters.js"></script><script src="breakdown.js"></script><script src="protection.js"></script><script src="folder-tree.js"></script><script src="treemap.js"></script><script src="sunburst.js"></script><script src="drive-list.js"></script><script src="history-bars.js"></script><script src="map-view.js"></script><script src="sunburst-view.js"></script><script src="space-explainer.js"></script><script src="explained-view.js"></script><script src="renderer.js"></script>
 </body></html>
