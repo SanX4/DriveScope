@@ -448,61 +448,143 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLaun
     } finally {await fs.rm(mapRoot,{recursive:true,force:true});}
     // Scan history: the second scan of a folder is compared with the first, a scan of another folder is not, and
     // "Clear history" forgets them. Real scans, real history file; only the two-click confirmation is driven by clicks.
+    // The block is bars first: the drive's used space (growth red, freed space green), one bar per folder, and the same
+    // figures as text, tooltips and accessible names.
     const historyRoot=await fs.mkdtemp(path.join(os.homedir(),'DriveScope-history-'));
     try {
       const MiB=1024**2,historyFile=path.join(app.getPath('userData'),'scan-history.json');
       await fs.rm(historyFile,{force:true});   // the verification profile persists between runs: start from the default (remembering on, nothing stored)
       const put=async(name,bytes)=>{const p=path.join(historyRoot,name);await fs.mkdir(path.dirname(p),{recursive:true});const fd=await fs.open(p,'w');await fd.truncate(bytes);await fd.close();};
       await put('Media/film.bin',20*MiB);await put('Games/pak.bin',30*MiB);await put('Docs/report.bin',12*MiB);
-      addTestDrive(historyRoot,[]);
+      const testDrive=addTestDrive(historyRoot,[]);
+      testDrive.free=960*MiB;   // Windows' figures for the fixture drive (1 GiB): 64 MiB used
       win.setSize(1280,1000);await settle();
       await evaluate(`state.detail=null;state.trail=[];view("files");choose({root:${JSON.stringify(historyRoot)},label:'Test drive',free:1024**3,total:2*1024**3});`);await waitFor('!state.operating');
       assert.equal(await evaluate('state.scope'),null,'A new drive starts with no scan folder');
       const texts=selector=>evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})].map(e=>e.textContent)`);
       const scanAgain=async()=>{await evaluate('document.getElementById("full").click();document.getElementById("scan").click();');await waitFor('state.stats?.done===true && !state.running');await waitFor('!document.getElementById("history").hidden');};
+      // The bars wait until the block is on screen; bring it into view and let the motion finish.
+      const seen=async()=>{await evaluate('document.getElementById("history").scrollIntoView();');await delay(150);await settle();};
+      const capWidths=()=>evaluate('[...document.getElementById("cap-bar").children].map(i=>i.style.width)');
       await scanAgain();
       assert.equal(await evaluate('document.getElementById("since").children.length'),0,'The first scan has nothing to compare with');
       assert.equal(await evaluate('document.getElementById("since-folders").hidden'),true);
-      assert.match(await evaluate('document.getElementById("since-note").textContent'),/first Full scan of the whole drive.*nothing to compare/);
+      assert.equal(await evaluate('document.getElementById("since-details").hidden'),true,'No Details row without a comparison');
+      assert.equal(await evaluate('document.getElementById("since-headline").textContent'),'First Full scan on record');
+      assert.match(await evaluate('document.getElementById("since-note").textContent'),/Scan this drive again later to see what changed/);
+      assert.equal(await evaluate('document.getElementById("cap-bar").getAttribute("aria-label")'),'Used 64.0 MB of 1.0 GB','The first scan still shows how full the drive is');
       assert.equal((await texts('#past li')).length,1);
-      assert.ok((await texts('#past .when'))[0].endsWith('· this scan'));
-      // Media grows by 15 MiB, Games shrinks by 20, Fresh appears (25), Docs stays: 62 MiB becomes 82.
+      assert.equal((await texts('#past .tag'))[0],'this scan');
+      await seen();
+      assert.deepEqual(await capWidths(),['6.25%','0%','0%'],'The drive bar is the used share of the drive');
+      // Media grows by 15 MiB, Games shrinks by 20, Fresh appears (25), Docs stays: 62 MiB becomes 82. Windows reports 20 MiB more used.
       await put('Media/more.bin',15*MiB);await fs.truncate(path.join(historyRoot,'Games','pak.bin'),10*MiB);await put('Fresh/new.bin',25*MiB);
-      await scanAgain();
+      testDrive.free=940*MiB;
+      await scanAgain();await seen();
+      assert.match(await evaluate('document.getElementById("since-headline").textContent'),/^\+20\.0 MB since /,'The headline is the growth of the used space, with the time of the last scan');
+      assert.equal(await evaluate('document.getElementById("since-headline").className'),'up','Growth is red');
+      assert.deepEqual(await capWidths(),['6.25%','1.95%','0%'],'The old fill stays, the growth is added after it');
+      assert.equal(await evaluate('document.getElementById("cap-bar").getAttribute("aria-label")'),'Used 84.0 MB of 1.0 GB, 20.0 MB more than the last scan');
+      assert.deepEqual(await texts('#cap-left, #cap-right'),['Used 84.0 MB of 1.0 GB','940.0 MB free']);
+      assert.equal(await evaluate('document.getElementById("since-details").open'),false,'Details stay closed until asked for');
       const since=await texts('#since dt, #since dd');
       assert.deepEqual(since.slice(0,2),['Data found by the scan','+20.0 MB · now 82.0 MB'],'Total change since the first scan');
       assert.equal(since[2],'Files');assert.equal(since[3],'+2 · now 5');
       assert.ok(since.includes('Free space on the drive'),'Free space then and now is compared');
+      assert.ok(since.includes('Used on the drive (Windows)'));
       const grew=await texts('#grew li'),shrank=await texts('#shrank li');
-      assert.ok(grew.some(t=>t.startsWith('Media+15.0 MB')&&t.includes('20.0 MB → 35.0 MB')),'Media grew by exactly 15 MB: '+grew.join(' | '));
-      assert.ok(grew.some(t=>t.startsWith('Fresh')&&t.includes('at least +15.0 MB')&&t.includes('new among the largest folders')),'A folder new to the list is a lower bound: '+grew.join(' | '));
-      assert.ok(shrank.some(t=>t.startsWith('Games−20.0 MB')&&t.includes('30.0 MB → 10.0 MB')),'Games shrank by exactly 20 MB: '+shrank.join(' | '));
+      const titleOf=(list,name)=>evaluate(`[...document.querySelectorAll(${JSON.stringify(list+' li')})].find(li=>li.firstChild.textContent===${JSON.stringify(name)})?.title`);
+      assert.ok(grew.includes('Media+15.0 MB'),'Media grew by exactly 15 MB: '+grew.join(' | '));
+      assert.match(await titleOf('#grew','Media'),/20\.0 MB → 35\.0 MB, grew by 15\.0 MB/,'The before and after sizes are in the tooltip');
+      assert.ok(grew.includes('Fresh≥ +15.0 MB'),'A folder new to the list is a lower bound: '+grew.join(' | '));
+      assert.match(await titleOf('#grew','Fresh'),/new among the largest folders.*grew by at least 15\.0 MB/);
+      const bound=name=>evaluate(`[...document.querySelectorAll("#grew li")].find(li=>li.firstChild.textContent===${JSON.stringify(name)}).querySelector(".rb").classList.contains("bound")`);
+      assert.equal(await bound('Fresh'),true,'A lower bound is drawn striped');
+      assert.equal(await bound('Media'),false,'An exact change is drawn solid');
+      assert.ok(shrank.includes('Games−20.0 MB'),'Games shrank by exactly 20 MB: '+shrank.join(' | '));
+      assert.match(await titleOf('#shrank','Games'),/30\.0 MB → 10\.0 MB, shrank by 20\.0 MB/);
       assert.ok(!grew.concat(shrank).some(t=>t.startsWith('Docs')),'An unchanged folder is not listed');
-      assert.match(await evaluate('document.getElementById("since-note").textContent'),/Compared with the Full scan of the whole drive of /);
+      const mediaBar=`[...document.querySelectorAll("#grew li")].find(li=>li.firstChild.textContent==="Media").querySelector(".rb")`;
+      assert.equal(await evaluate(`${mediaBar}.getAttribute("role")`),'img');
+      assert.match(await evaluate(`${mediaBar}.getAttribute("aria-label")`),/^Media: 20\.0 MB → 35\.0 MB/,'A bar has an accessible name that carries the numbers');
+      assert.equal(await evaluate('document.getElementById("more-changes").hidden'),true,'Three rows or fewer need no "Show more"');
+      assert.match(await evaluate('document.getElementById("since-fine").textContent'),/Compared with the Full scan of the whole drive of .*≥ marks a lower bound/);
       assert.equal((await texts('#past li')).length,2);
-      assert.ok((await texts('#past .when'))[0].endsWith('· this scan')&&!(await texts('#past .when'))[1].endsWith('· this scan'));
+      assert.deepEqual(await texts('#past .tag'),['this scan']);
+      assert.ok((await texts('#past li'))[0].includes('this scan')&&!(await texts('#past li'))[1].includes('this scan'));
       assert.equal(await evaluate('document.getElementById("clear-history").disabled'),false);
       await settle();await fs.writeFile(path.join(shots,'DriveScope-history.png'),(await win.webContents.capturePage()).toPNG());
       win.setSize(780,760);await settle();assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth'),'The history panel fits narrow windows');
       win.setSize(1280,1000);await settle();
+      // Freed space is green and its own share, and the bar starts from the old fill.
+      await fs.rm(path.join(historyRoot,'Fresh'),{recursive:true,force:true});await fs.rm(path.join(historyRoot,'Media','more.bin'));
+      testDrive.free=1000*MiB;
+      await scanAgain();await seen();
+      assert.match(await evaluate('document.getElementById("since-headline").textContent'),/^−60\.0 MB since /);
+      assert.equal(await evaluate('document.getElementById("since-headline").className'),'down','Freed space is green');
+      assert.deepEqual(await capWidths(),['2.34%','0%','5.86%'],'What is left stays, the freed part is its own share');
+      assert.match(await evaluate('document.getElementById("cap-bar").getAttribute("aria-label")'),/^Used 24\.0 MB of 1\.0 GB, 60\.0 MB less than the last scan$/);
+      const shrank3=await texts('#shrank li');
+      assert.ok(shrank3.includes('Media−15.0 MB')&&shrank3.some(t=>t.startsWith('Fresh≥ −')),'Shrinking folders, with the dropped one as a lower bound: '+shrank3.join(' | '));
+      assert.match(await titleOf('#shrank','Fresh'),/no longer among the largest folders.*shrank by at least/);
+      assert.equal((await texts('#past li')).length,3);
+      // The bar starts from the old fill and flows to the new one while the block is on screen (here it recedes from 8.2% to 2.3%).
+      const real=await evaluate(`window.driveScope.history(${JSON.stringify(historyRoot)})`);
+      const samples=await evaluate(`(async()=>{renderHistory(${JSON.stringify(real)});document.getElementById('history').scrollIntoView();const out=[];for(let i=0;i<14;i++){out.push(parseFloat(document.getElementById('cap-bar').children[0].style.width));await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,25)));}return out;})()`);
+      assert.ok(Math.max(...samples)>5,'The bar starts near the old fill: '+samples.join(' '));
+      await settle();assert.deepEqual(await capWidths(),['2.34%','0%','5.86%'],'and ends exactly on the new one');
+      // Reduced motion: the final state at once, nothing left running.
+      const emulate=async value=>{if(!win.webContents.debugger.isAttached()) win.webContents.debugger.attach('1.3');await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value}]});await delay(100);};
+      await emulate('reduce');
+      await evaluate(`renderHistory(${JSON.stringify(real)});document.getElementById('history').scrollIntoView();`);await delay(60);
+      assert.deepEqual(await capWidths(),['2.34%','0%','5.86%'],'Reduced motion shows the final bar at once');
+      assert.equal(await evaluate('driveMotion.active()'),0);
+      assert.equal(await evaluate('getComputedStyle(document.querySelector("#shrank li")).animationName'),'none','Rows do not animate in with reduced motion');
+      assert.match(await evaluate('document.querySelector("#shrank .rb .change").style.width'),/%$/);
+      await emulate('no-preference');
+      // Many rows: three show, the rest wait behind "Show more"; the first scan of its kind, bounds and partial folders are marked.
+      const fake=(name,delta,extra={})=>({path:'C:\\Fake\\'+name,before:delta>0?10*MiB:100*MiB,after:delta>0?10*MiB+delta:100*MiB+delta,delta,status:delta>0?'grew':'shrank',partial:false,...extra});
+      const synthetic={enabled:true,saved:true,saveError:'',previous:{at:1000,scope:'Z:\\',mode:'full',whole:true,bytes:10*MiB,total:1024*MiB,free:900*MiB,files:1},
+        current:{at:864e5*3,scope:'Z:\\',mode:'full',whole:true,bytes:10*MiB,total:1024*MiB,free:800*MiB,files:1},
+        comparison:{since:1000,now:864e5*3,bytes:0,files:0,allocated:null,used:100*MiB,free:-100*MiB,sameExclusions:false,
+          growing:[1,2,3,4,5].map(i=>fake('Grow'+i,(60-i)*MiB,i===2?{partial:true}:i===3?{status:'new',before:null,atLeast:true}:{})),shrinking:[1,2,3,4].map(i=>fake('Shrink'+i,-(30-i)*MiB))},
+        entries:[1,2,3,4,5,6].map(i=>({at:864e5*3-i*1000,scope:i===5?'Z:\\Media':'Z:\\',mode:i%2?'full':'quick',whole:i!==5,engine:'',files:1,bytes:(10+i)*MiB,total:1024*MiB,free:(900-i*10)*MiB}))};
+      synthetic.entries.unshift({...synthetic.current,engine:''});
+      await evaluate(`renderHistory(${JSON.stringify(synthetic)});document.getElementById("history").scrollIntoView();`);await delay(150);await settle();
+      assert.equal((await texts('#grew li')).length,5);assert.equal(await evaluate('[...document.querySelectorAll("#grew li, #shrank li")].filter(li=>!li.hidden).length'),6,'Three rows per direction show at first');
+      assert.equal(await evaluate('document.getElementById("more-changes").textContent'),'Show 3 more');
+      assert.equal(await evaluate('document.getElementById("since-note").textContent'),'The excluded folders are not the same as in that scan, which can change the figures.','A different set of exclusions is said plainly');
+      assert.equal(await evaluate('document.getElementById("since-headline").className'),'up');
+      assert.equal(await evaluate('document.querySelectorAll("#grew .name.partial").length'),1,'A folder that was not fully read is marked');
+      assert.match(await titleOf('#grew','Grow2'),/not fully read, so its size may be higher/);
+      assert.equal(await evaluate('document.querySelectorAll("#grew .rb.bound").length'),1);
+      await evaluate('document.getElementById("more-changes").click();');
+      assert.equal(await evaluate('[...document.querySelectorAll("#grew li, #shrank li")].filter(li=>li.hidden).length'),0,'Show more reveals every row');
+      assert.equal(await evaluate('document.getElementById("more-changes").textContent'),'Show fewer');assert.equal(await evaluate('document.getElementById("more-changes").getAttribute("aria-expanded")'),'true');
+      assert.equal(await evaluate('[...document.querySelectorAll("#past li")].filter(li=>!li.hidden).length'),4,'Four earlier scans show at first');
+      assert.equal(await evaluate('document.getElementById("more-past").textContent'),'Show all 7');
+      await evaluate('document.getElementById("more-past").click();');assert.equal(await evaluate('[...document.querySelectorAll("#past li")].filter(li=>li.hidden).length'),0);
+      assert.ok((await texts('#past .kind')).includes('Full · Media'),'A scan of a folder says which folder');
+      await settle();await fs.writeFile(path.join(shots,'DriveScope-history-many.png'),(await win.webContents.capturePage()).toPNG());
       // A scan of another folder is only compared with scans of that folder.
       await evaluate(`state.running=true;state.stats=null;window.driveScope.start({root:${JSON.stringify(historyRoot)},scope:${JSON.stringify(path.join(historyRoot,'Media'))},mode:'full'});`);
-      await waitFor('state.stats?.done===true && !state.running');await waitFor('!document.getElementById("history").hidden && document.querySelectorAll("#past li").length===3');
-      assert.match(await evaluate('document.getElementById("since-note").textContent'),/first Full scan of .*Media.*nothing to compare/,'A scan of a folder is not compared with scans of the whole drive');
+      await waitFor('state.stats?.done===true && !state.running');await waitFor('!document.getElementById("history").hidden && document.querySelectorAll("#past li").length===4');
+      assert.equal(await evaluate('document.getElementById("since-headline").textContent'),'First Full scan of Media on record','A scan of a folder is not compared with scans of the whole drive');
+      assert.equal(await evaluate('document.getElementById("cap-bar").hidden'),true,'A folder has no drive bar before it has a comparison');
       assert.equal(await evaluate('document.getElementById("since").children.length'),0);
       // The history is on disk, per volume, and nothing but finished scans of this volume are in it.
       const stored=JSON.parse(await fs.readFile(historyFile,'utf8'));
-      assert.equal(stored.volumes[historyRoot].entries.length,3);
+      assert.equal(stored.volumes[historyRoot].entries.length,4);
       assert.ok(stored.volumes[historyRoot].entries.every(e=>e.top.length<=200&&e.at>0));
       assert.equal((await fs.readdir(path.dirname(historyFile))).filter(n=>n.startsWith('scan-history.json.')).length,0,'No temporary or damaged history files are left');
       // Clear history takes two clicks, then forgets this drive's history.
       await evaluate('document.getElementById("clear-history").click();');
       assert.equal(await evaluate('document.getElementById("clear-history").textContent'),'Click again to clear');
-      assert.equal((await evaluate(`window.driveScope.history(${JSON.stringify(historyRoot)})`)).entries.length,3,'The first click does not delete anything');
+      assert.equal((await evaluate(`window.driveScope.history(${JSON.stringify(historyRoot)})`)).entries.length,4,'The first click does not delete anything');
       await evaluate('document.getElementById("clear-history").click();');await waitFor('document.getElementById("history").hidden');
       assert.equal((await evaluate(`window.driveScope.history(${JSON.stringify(historyRoot)})`)).entries.length,0);
       assert.equal(JSON.parse(await fs.readFile(historyFile,'utf8')).volumes[historyRoot],undefined,'Cleared history is gone from disk');
-      assert.match(await evaluate('document.getElementById("notice-text").textContent'),/Scan history cleared for this drive \(3 scans\)/);
+      assert.match(await evaluate('document.getElementById("notice-text").textContent'),/Scan history cleared for this drive \(4 scans\)/);
       assert.ok(await evaluate(`window.driveScope.history("Z:\\\\not-a-drive").then(()=>false,()=>true)`),'History is only available for known drives');
       await evaluate('document.getElementById("dismiss-notice").click();');
       // The choice not to remember scans is made in the scan settings, is kept on disk, and stops new scans being stored.
@@ -519,7 +601,7 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLaun
       await evaluate('document.getElementById("remember-scans").click();');for(let i=0;i<40&&!await enabledNow();i++) await delay(50);
       assert.equal(await enabledNow(),true);
       await scanAgain();
-      assert.match(await evaluate('document.getElementById("since-note").textContent'),/first Full scan of the whole drive.*nothing to compare/,'After clearing, the next scan starts a new history');
+      assert.equal(await evaluate('document.getElementById("since-headline").textContent'),'First Full scan on record','After clearing, the next scan starts a new history');
       assert.equal((await texts('#past li')).length,1);
     } finally {await fs.rm(historyRoot,{recursive:true,force:true});await fs.rm(path.join(app.getPath('userData'),'scan-history.json'),{force:true});}
     // Main-process cleanup checks run on disposable files outside protected AppData.
