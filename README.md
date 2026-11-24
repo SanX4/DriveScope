@@ -80,7 +80,7 @@ A local, dark Windows desktop app for finding large files and reviewing them in 
 
 Double-click **DriveScope-1.5.0-Portable.exe** in the `release` folder. No installation, account or Node.js is needed for the packaged app. Windows may show a reputation prompt because this personal build is not code-signed.
 
-Version 1.1.1 adds a custom logo to the portable executable, application executable, app window and sidebar. The original transparent PNG and multi-resolution Windows icon are in `src/assets`. Generation details are in `logo-prompt.txt`. Resource editing is enabled independently of code signing, as described in [electron-builder Windows configuration](https://www.electron.build/v26/docs/win/).
+The logo (a drive disc cut into folder blocks around an open centre) is used for the portable executable, application executable, app window, installer and sidebar. The multi-resolution Windows icon is `src/assets/icon.ico` and the sidebar mark is `src/assets/drivescope-mark.svg`. The SVG masters, PNG exports, usage guide and the scripts that rebuild them are in [brand](brand/README.md). Resource editing is enabled independently of code signing, as described in [electron-builder Windows configuration](https://www.electron.build/v26/docs/win/).
 
 1. Choose one local or removable drive in the sidebar.
 2. Choose **Quick scan** or **Full scan**, then **Scan drive**.
