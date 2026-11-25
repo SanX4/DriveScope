@@ -4,6 +4,17 @@ User-facing notes. Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-11-24
+
+Minor release: new views and no breaking changes. Settings, exclusions and scan history are read as before.
+
+### A new logo and animated drive switching
+
+- **DriveScope has a new logo:** a disc split into map blocks, in a black tile with blue blocks. The app, installer and
+  window icons use it.
+- **Switching drives glides.** The highlight moves between the drive cards and the usage bars ease to their new value
+  instead of jumping. With reduced motion they change at once.
+
 ### Scan history, simpler and visual
 
 - **"Since the last scan" is now a bar instead of a list of figures.** One line says what changed ("+12.9 GB since

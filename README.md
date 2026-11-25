@@ -2,6 +2,10 @@
 
 A local, read-only storage inspector for Windows. Licensed under the [Apache License 2.0](LICENSE).
 
+## Version 1.6.0 — a visual scan history, a sunburst map and the Space Explainer
+
+"Since the last scan" is now a bar: one line says how much the drive grew (red) or freed (green) since the last scan, above a bar of the drive and the folders that changed most. The Map tab can draw the folder tree as a sunburst with a 1 to 4 ring control, a new **Explained** tab says what well-known space users are (caches, `node_modules`, WSL and Docker disks, Windows leftovers) and the official way to make them smaller, and the app has a new logo and animated drive switching. Details are in [CHANGELOG.md](CHANGELOG.md).
+
 ## Version 1.5.0 — safer cleanup, a folder map and scan history
 
 Cleanup is stricter and reports what happened: more places are protected, hardlinked names are refused, the confirmation shows the total size, and a result card gives the free space and Recycle Bin size before and after, backed by a local cleanup log. After a Full scan, folders open at once from the scan's own folder tree, and a new **Map** tab shows them as tiles sized by space. DriveScope remembers finished scans (on this PC only, and optional) and shows what changed since the last scan of the same folder. The Applications tab marks entries whose install folder no longer exists as **Folder not found**. Details are in [CHANGELOG.md](CHANGELOG.md) and under **Scan behavior** below.
@@ -18,7 +22,7 @@ Identified hardware-driver packages from the Windows installed-package inventory
 
 Every tab supports Largest first, Smallest first, Name A–Z and Name Z–A. Date sorting is offered for file views, where modification dates exist. Sort choices remain selectable during rendering and are retained independently by view.
 
-Use **DriveScope-1.5.0-Setup.exe** for a guided, offline installation on 64-bit Windows. It installs for your Windows account, lets you choose a dedicated DriveScope folder, creates a Start menu entry, and offers an optional desktop shortcut and launch-on-finish checkbox. No Node.js installation is needed. Use Windows Installed Apps to uninstall. **DriveScope-1.5.0-Portable.exe** remains available for running without installation. Both builds share the current user’s existing DriveScope settings.
+Use **DriveScope-1.6.0-Setup.exe** for a guided, offline installation on 64-bit Windows. It installs for your Windows account, lets you choose a dedicated DriveScope folder, creates a Start menu entry, and offers an optional desktop shortcut and launch-on-finish checkbox. No Node.js installation is needed. Use Windows Installed Apps to uninstall. **DriveScope-1.6.0-Portable.exe** remains available for running without installation. Both builds share the current user’s existing DriveScope settings.
 
 Scanning and folder exploration only list folders and read metadata; they do not read file contents, write to scanned files, move or delete files, change attributes, or attempt repairs. Queued directory paths are resolved again before traversal. Links, exclusions and out-of-scope paths are skipped. Cancellation, access failures and worker termination preserve scanned data. Logical size measurements can change if another program changes files while scanning.
 
@@ -78,7 +82,7 @@ A local, dark Windows desktop app for finding large files and reviewing them in 
 
 ## Run
 
-Double-click **DriveScope-1.5.0-Portable.exe** in the `release` folder. No installation, account or Node.js is needed for the packaged app. Windows may show a reputation prompt because this personal build is not code-signed.
+Double-click **DriveScope-1.6.0-Portable.exe** in the `release` folder. No installation, account or Node.js is needed for the packaged app. Windows may show a reputation prompt because this personal build is not code-signed.
 
 The logo (a drive disc cut into folder blocks around an open centre) is used for the portable executable, application executable, app window, installer and sidebar. The multi-resolution Windows icon is `src/assets/icon.ico` and the sidebar mark is `src/assets/drivescope-mark.svg`. The SVG masters, PNG exports, usage guide and the scripts that rebuild them are in [brand](brand/README.md). Resource editing is enabled independently of code signing, as described in [electron-builder Windows configuration](https://www.electron.build/v26/docs/win/).
 
