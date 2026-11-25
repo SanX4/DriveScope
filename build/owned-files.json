@@ -1,6 +1,6 @@
 {
   "appId": "local.drivescope.desktop",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "files": [
     {
       "path": "chrome_100_percent.pak",
@@ -16,7 +16,7 @@
     },
     {
       "path": "DriveScope.exe",
-      "sha256": "6789deee80fe74dd807e58617e31530b919641c907d256d65efb2b1cb84bfc5a"
+      "sha256": "dc117524c0c3212c031af72f7090dca54635c2a8887a1738a9b01eae764712ec"
     },
     {
       "path": "dxcompiler.dll",
@@ -264,7 +264,7 @@
     },
     {
       "path": "resources/app.asar",
-      "sha256": "4c35613cd0acf5a5e49f39aec10e74de47d7faca4b1f6319c745783bb60b41e5"
+      "sha256": "2d71f4fb49edc81bbdbbc2b568da72e94c3dc3e5d9e3a61fa6fbf4fab00650ef"
     },
     {
       "path": "resources/app.asar.unpacked/src/app-measure.js",
@@ -332,7 +332,7 @@
     },
     {
       "path": "uninstallerIcon.ico",
-      "sha256": "41050b18c2f5b1511606759c5e34cad6201d8a410a103f9cc15d3472ae6e82e2"
+      "sha256": "b4823f8b05260eb6bd61b13967a8ee708431217bddf1a68b3598fe603c7c7edc"
     }
   ]
 }
