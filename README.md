@@ -1,135 +1,173 @@
-# DriveScope
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/svg/lockup-horizontal-dark.svg">
+    <img src="brand/svg/lockup-horizontal-light.svg" alt="DriveScope" width="320">
+  </picture>
+</h1>
 
-A local, read-only storage inspector for Windows. Licensed under the [Apache License 2.0](LICENSE).
+DriveScope is a Windows app that shows what is taking up space on your drives. It finds large files and folders, maps them, explains well-known space users such as caches and virtual disks, and shows what changed since your last scan. It runs on your PC and uploads nothing.
 
-## Version 1.6.0 — a visual scan history, a sunburst map and the Space Explainer
+[Download](#download-and-install) · [How to use it](#how-to-use-it) · [Privacy and safety](#privacy-and-safety) · [Build from source](#build-from-source)
 
-"Since the last scan" is now a bar: one line says how much the drive grew (red) or freed (green) since the last scan, above a bar of the drive and the folders that changed most. The Map tab can draw the folder tree as a sunburst with a 1 to 4 ring control, a new **Explained** tab says what well-known space users are (caches, `node_modules`, WSL and Docker disks, Windows leftovers) and the official way to make them smaller, and the app has a new logo and animated drive switching. Details are in [CHANGELOG.md](CHANGELOG.md).
+![DriveScope showing a demo drive as a sunburst map, with the drive list on the left](docs/screenshots/hero.png)
 
-## Version 1.5.0 — safer cleanup, a folder map and scan history
+All screenshots here use made-up demo data.
 
-Cleanup is stricter and reports what happened: more places are protected, hardlinked names are refused, the confirmation shows the total size, and a result card gives the free space and Recycle Bin size before and after, backed by a local cleanup log. After a Full scan, folders open at once from the scan's own folder tree, and a new **Map** tab shows them as tiles sized by space. DriveScope remembers finished scans (on this PC only, and optional) and shows what changed since the last scan of the same folder. The Applications tab marks entries whose install folder no longer exists as **Folder not found**. Details are in [CHANGELOG.md](CHANGELOG.md) and under **Scan behavior** below.
+## What it does
 
-## Version 1.4.0 — faster, truer scanning
+- Scans one local or removable drive, or a single folder on it.
+- Lists large files (more than 200 MB) and large folders, with search, filters and sorting.
+- Draws the folders as a treemap or a sunburst after a Full scan.
+- Explains common space users and how to shrink them.
+- Lists the applications and driver packages that Windows has registered on the drive.
+- Compares each scan with the previous one of the same kind.
+- Moves files you select to the Recycle Bin, after you confirm.
+- Exports results as a CSV report.
 
-Scans run in a native helper that is 10 to 12 times faster on real drives, and the results are more truthful: hardlinked files are counted once under a predictable name, online-only cloud files are counted separately and cannot be recycled, and the space the scan found is set against the space Windows reports used. You can pause and resume a scan, and see the share of space by file type. The original JavaScript scanner remains as an automatic fallback. Details are in [CHANGELOG.md](CHANGELOG.md) and under **Scan behavior** below.
+## Download and install
 
-## Version 1.3.1 — guided installation and file safety
+Get the latest version from the [Releases page](https://github.com/SanX4/DriveScope/releases/latest). There are two builds for 64-bit Windows.
 
-A large file is now **strictly greater than 200 MB** (200 × 1,024² bytes); exactly 200 MB is excluded. Folder totals continue to include small files and the folder overview retains its independent 10 MB minimum. Folder drill-down still shows small files.
+| File | What you get |
+| --- | --- |
+| `DriveScope-<version>-Setup.exe` | An offline installer for your Windows account. You choose the folder. It adds a Start menu entry and, if you like, a desktop shortcut. |
+| `DriveScope-<version>-Portable.exe` | A single file that runs without installing. |
 
-Identified hardware-driver packages from the Windows installed-package inventory appear in a separate **Drivers** tab and are excluded from **Applications**, including before a scan. Driver tools, control panels, Store apps and database connectors remain applications. Driver identification uses package names and known driver-store locations; this is not a complete PnP/Driver Store inventory. Entries without a location are counted but excluded from the selected-drive view. Driver packages cannot be recycled in this tab. Driver reports export separately. Setup and uninstall now stop if DriveScope is running and ask you to close it yourself; they never terminate the app automatically.
+Both builds use the same DriveScope settings for your Windows account. You don't need Node.js, an account or administrator rights. DriveScope does not update itself, so download new versions from the same page.
 
-Every tab supports Largest first, Smallest first, Name A–Z and Name Z–A. Date sorting is offered for file views, where modification dates exist. Sort choices remain selectable during rendering and are retained independently by view.
+### The Windows warning
 
-Use **DriveScope-1.6.0-Setup.exe** for a guided, offline installation on 64-bit Windows. It installs for your Windows account, lets you choose a dedicated DriveScope folder, creates a Start menu entry, and offers an optional desktop shortcut and launch-on-finish checkbox. No Node.js installation is needed. Use Windows Installed Apps to uninstall. **DriveScope-1.6.0-Portable.exe** remains available for running without installation. Both builds share the current user’s existing DriveScope settings.
+The files are not code-signed, so Windows may show a SmartScreen warning ("Windows protected your PC") the first time you run one. Before you continue, you can compare the file's checksum with `SHA256SUMS.txt` from the same release. Run this in PowerShell, in the folder you downloaded to:
 
-Scanning and folder exploration only list folders and read metadata; they do not read file contents, write to scanned files, move or delete files, change attributes, or attempt repairs. Queued directory paths are resolved again before traversal. Links, exclusions and out-of-scope paths are skipped. Cancellation, access failures and worker termination preserve scanned data. Logical size measurements can change if another program changes files while scanning.
+```powershell
+Get-FileHash .\DriveScope-*.exe -Algorithm SHA256
+```
 
-DriveScope has two scan engines with the same read-only rules. The default is a small native helper (`drivescope-scan.exe`, written in Rust) that asks Windows for each folder's listing in bulk and gets names, sizes, dates, attributes and file IDs without opening any file; it opens directories only, for listing, and never opens a file for data. If the helper is missing or fails to start, DriveScope uses the original JavaScript scanner and says so ("Compatibility scanner") under the scan scope.
+If it matches and you want to run the file, choose **More info**, then **Run anyway**.
 
-Cleanup remains an explicit, separately confirmed action. Before recycling, DriveScope checks that each selected file still has its recorded identity, size, modification time and allowed location. Changed, linked, protected or out-of-scope files are refused. CSV export uses exclusive creation: choose a new name if the destination already exists. Existing files are never overwritten by report export.
+### Installing, updating and removing
 
-The installer requires an empty destination or the recognized registered installation. Application files changed after installation block an overwrite. A generated file manifest identifies package-owned files. Uninstall removes matching application files, preserves unrelated or modified files, skips linked directories, and retains application data and saved exclusions. A folder containing preserved files may remain after uninstall; a subsequent fresh install needs another empty folder. No recursive deletion of the installation directory is used.
+- Choose an empty folder, or the folder where DriveScope is already installed.
+- Close DriveScope before you update or uninstall it. Setup will not close it for you.
+- Uninstall from **Installed apps** in Windows. Your settings and scan history stay on the PC, and so do any files you added to or changed in the install folder.
 
-### Release verification
+## How to use it
 
-- `npm test`: 197 tests (four more, which mount discs and virtual disks, are opt-in: `DRIVESCOPE_TEST_ISO=1`, and `DRIVESCOPE_TEST_VHD=1` in an elevated shell) cover the protected-place and hardlink rules and the cleanup journal and Recycle Bin check, the folder tree both engines build, the treemap layout and the sunburst geometry (arcs that fill their parents exactly, the depth limit, the smaller-items merge, arc paths and arrow-key moves), the Space Explainer's catalog, matching and its fixed list of Windows pages, scan history and its file store, the history bars (shares, bounds, sentences and the "since" label), the missing-folder label, hardlink counting, exact file identity, Known Folder quick scans, volume-keyed settings, pause/resume, used-versus-scanned reconciliation, the native helper's read-only source contract and JavaScript-versus-native result parity (the parity tests run only when the helper is built), threshold boundaries, driver classification/separation, sorting, scan invariants, hashes, Windows attributes, directory structure, repeated and custom scans, application measurement, exclusions, cancellation, worker termination, inaccessible/changed/disappeared files, junction replacement, cleanup checks and report collisions. Hashing is done by the test harness, never during normal scans.
-- `npm run verify-ui`: real worker scans and file-preservation checks with simulated native-dialog decisions and recycle calls. Tests cover denied/cancelled cleanup, changed-file rejection, protected and hardlinked rows and the cleanup result card, exclusive report creation, views, filters, navigation, the treemap and sunburst maps and instant drill-down (including the ring control, the keyboard path and reduced motion), the Explained tab (simulated copy and Windows pages), scan history and its comparison (the bars' shares, tooltips, lower bounds and reduced motion), the missing-folder label, accessibility and layouts. No user files are recycled.
-- `powershell.exe -NoProfile -File build/verify-installer.ps1 -Workspace <workspace>`: actual install/reinstall/registered older-version upgrade/uninstall checks in a unique disposable directory. Checks both shortcut choices, unrelated file preservation, linked-folder rejection, application-data retention and registry cleanup. It refuses to run over an existing registered installation. Test sentinel directories remain under the workspace for inspection.
+### 1. Pick a drive and scan it
 
-The same-version replacement was also tested against the previous actual 1.3.1 installer: installed bytes matched the corrected build, the version stayed 1.3.1, and unrelated files survived update and uninstall. `build/verify-same-version.ps1` records that disposable-install journey.
+Choose a drive in the sidebar, choose a scan mode, then select **Scan drive**.
 
-Packaging uses electron-builder’s NSIS include hooks, with a PowerShell safety helper and a manifest generated from the final packaged bytes. Installer hashes apply only to packaged application files. This helper needs the Windows PowerShell shipped with Windows. If validation fails, setup stops rather than using an unverified location. The current build is unsigned, and automatic updates are not enabled.
+- **Quick scan** checks the files at the top of the drive and the usual personal folders, such as Downloads, Documents, Desktop, Pictures, Videos and Music.
+- **Full scan** reads every folder your account can access. The map needs a Full scan.
 
+You can pause or stop a scan. A stopped scan keeps its results and marks them as partial. DriveScope counts the folders it can't open and skips them. It also skips links and junctions.
 
-## Version 1.3 — explore and report
+![The drive summary above the Quick scan and Full scan switch and the Scan drive button](docs/screenshots/scan.png)
 
-- **Folder drill-down:** In Folders, click a folder name or **Explore scan folder** to review its direct children inside DriveScope. Small files and empty folders are included. Folder totals include nested contents. Breadcrumbs return to previous folders; **All folders** returns to the overview. The folder icon and **Open in Explorer** keep Windows access available. Review scans run on demand, one at a time, with a Stop control. Each contents list retains its largest 2,000 children and labels partial/capped results.
-- **Modified dates:** Files show their modification date. Choose **Older than 6/12 months**, **Oldest modified first**, or **Newest modified first**. Folder contents also support file date filters; folders without a file modification timestamp disappear while an age filter is active. These filters act on retained results, not every file on the drive.
-- **Custom scans:** Expand **Scan scope & exclusions**, choose a folder on the selected drive, and run Quick or Full scan. Quick checks direct files and standard personal folders within that location; Full scans accessible descendants. **Entire drive** resets the scope. Application results for a custom scan are limited to install locations within its scope.
-- **Exclusions:** Add or remove folders in scan settings. They persist per volume, not per drive letter, in the current Windows user’s local DriveScope settings: a volume is identified by its serial number, so a removable drive that is given another letter keeps its own exclusions and never inherits another drive’s (a drive that reports no serial number is still keyed by its letter). Entries saved under a drive letter by earlier versions are still read, and move to the volume key the next time exclusions are saved. They apply to the next scan, and folder exploration uses that scan’s exclusions. Excluded contents do not contribute to scanned totals; ancestor sizes are partial. Existing results keep their original scope until rescanned. Junctions and paths outside the chosen drive are rejected.
-- **CSV reports:** **Export view CSV** exports every retained result matching the current filters across all pages. When files are selected, **Export selected CSV** exports the selection, including selected rows hidden by filters. Choose the destination in the Windows save dialog. Reports include paths, byte sizes, UTC modification dates, size sources, partial flags, scan scope/mode/exclusions, coverage and result limits. Cancellation leaves the selection intact. Application entries sharing an install folder remain separate rows. CSV names are escaped as text for spreadsheet readers.
+To scan only one folder, or to leave folders out, open **Scan scope & exclusions**. DriveScope saves exclusions for each drive and applies them from the next scan.
 
-All scans remain local and metadata-only. Folder exploration can take time for a large directory; it does not use an incomplete largest-file list as a complete tree.
+### 2. Review large files and folders
 
+The **Files** tab lists files over 200 MB, largest first, and keeps the largest 2,000. Search by name or path, filter by type, size or modification date, and change the sort order. Select a file name to show it in File Explorer.
 
-## Version 1.2 — dark interface redesign
+![The Files tab, where some files carry Protected and Explained tags](docs/screenshots/files.png)
 
-Apple-design principles guide the revised interface: a translucent structural sidebar, clear system typography, a live capacity ring, one unified summary, and anchored results controls. Files, Folders and Applications keep their existing scan behavior.
+The **Folders** tab lists large folders. A folder's size includes everything inside it, so parent and child rows overlap and should not be added together. After a Full scan, folders open at once. After a Quick scan, opening a folder scans that folder first.
 
-Selection indicators and view changes use critically damped springs with a 0.34-second response. Retargeting preserves the current position and velocity; there is no input lock during motion. Springs stop scheduling frames after settling. Selected-file cleanup actions float at the bottom of the window while scrolling.
+### 3. See the layout on the map
 
-Reduced motion snaps spring targets and removes animated progress. Reduced transparency uses solid surfaces; increased contrast defines surface boundaries. The layout adapts to narrow windows and enlarged text/page zoom.
+After a Full scan, the **Map** tab shows the folders sized by the space they use. Select a folder to go into it. Use the path buttons above the map to go back.
 
-Use **Ctrl + Plus/Equals**, **Ctrl + Minus**, and **Ctrl + 0** to enlarge, reduce, and reset interface scale. Zoom ranges from 75% to 200%.
+You can switch between two styles. The sunburst, shown at the top of this page, draws one to four levels of folders as rings. In it you can also go up by selecting the centre or pressing Escape. The treemap shows one level at a time as tiles:
 
-The first four proposed features are implemented in 1.3. Remaining ideas are documented in `FEATURES.md`.
+![The treemap of a demo user folder, with tiles for AppData, Videos, Downloads and other folders](docs/screenshots/map-treemap.png)
 
-## Version 1.1
+### 4. Find out what is using the space
 
-Choose **Files**, **Folders**, **Applications** or **Drivers** above the results. Each view supports independent size filters, sorting and search.
+The **Explained** tab picks out well-known space users among the scan results, for example package caches, build output, WSL and Docker disks, browser caches and old Windows files. Open an entry to see what it is and what you can do about it. Some entries give a command to copy, and some open the matching Windows page. DriveScope does not run the commands, and nothing on this tab deletes anything.
 
-- **Files** shows the largest 2,000 files of more than 200 MB. Names reveal the file in Explorer; selected files can be recycled after confirmation.
-- **Folders** shows up to 2,000 large folders, including all scanned nested contents and small files. The drive root is excluded. Parent/child sizes overlap, so do not add all folder rows together. Quick scan covers only its personal-folder scope; stopped scans, inaccessible contents and skipped links produce partial totals. Click a folder name to explore its contents inside DriveScope; the folder icon opens Explorer. This view does not delete folders.
-- **Applications** lists desktop and current-user Store apps whose installation location is on the selected drive. Windows installer estimates are labeled **Estimated**, absent estimates **Unknown**. A full scan replaces sizes with **Scanned folder** where accessible; inaccessible/partial folders remain labeled accordingly. Some desktop installation locations are inferred from their executable icon path and are labeled **inferred path**. These sizes represent that folder, not all app data, dependencies or caches. Multiple applications can share one folder, so their sizes may overlap. Entries without a known drive location are counted in the view note and excluded from the drive list. Portable apps without Windows registration are not inventoried. Windows keeps an uninstall entry after its folder has been deleted by hand, moved or wiped (common with games, Steam libraries and repack installers), so the inventory is checked against the disk: an entry whose install folder no longer exists is marked **Folder not found**, listed after the real ones in every sort order, cannot open Explorer, keeps the size the installer recorded (it cannot be measured) and says so in the view note and in the CSV (**Estimated · folder not found**). Only "no such file or directory" counts as missing: a folder that exists but cannot be read is not marked. DriveScope never changes the registry, so Windows' own installed-apps list still shows these entries.
-- **Manage applications** opens Windows' installed-app settings. Use its normal uninstaller to remove an application; installation folders are not recycled through DriveScope.
-- Version 1.1 introduced compact scan controls and a flat results table. Version 1.2 refines that layout and replaces its fixed-duration view transitions with interruptible springs. Windows' reduced-motion preference disables nonessential movement.
+![The Explained tab with the Rust build files entry open, showing the cargo clean command and a Copy button](docs/screenshots/explained.png)
 
-Application inventory reads uninstall registry entries and `Get-AppxPackage`. It does not invoke `Win32_Product` or run registry-supplied uninstall commands. References: [Microsoft uninstall registry fields](https://learn.microsoft.com/en-us/windows/win32/msi/uninstall-registry-key) and [Store installation locations](https://devblogs.microsoft.com/oldnewthing/20171120-00/?p=97425).
+### 5. Check applications and drivers
 
-A local, dark Windows desktop app for finding large files and reviewing them in Explorer.
+The **Applications** tab lists desktop and Store apps installed on the selected drive. A size can be an estimate from Windows, a measurement from a Full scan, or unknown, and the list says which. Apps that share a folder can have overlapping sizes. If an app's install folder no longer exists, the entry says **Folder not found**.
 
-## Run
+To remove an app, select **Manage applications** and use the Windows uninstaller. The **Drivers** tab lists driver packages for review. It is not a full list of the drivers on your PC.
 
-Double-click **DriveScope-1.6.0-Portable.exe** in the `release` folder. No installation, account or Node.js is needed for the packaged app. Windows may show a reputation prompt because this personal build is not code-signed.
+### 6. See what changed since the last scan
 
-The logo (a drive disc cut into folder blocks around an open centre) is used for the portable executable, application executable, app window, installer and sidebar. The multi-resolution Windows icon is `src/assets/icon.ico` and the sidebar mark is `src/assets/drivescope-mark.svg`. The SVG masters, PNG exports, usage guide and the scripts that rebuild them are in [brand](brand/README.md). Resource editing is enabled independently of code signing, as described in [electron-builder Windows configuration](https://www.electron.build/v26/docs/win/).
+When a scan finishes, **Since the last scan** compares it with the previous scan of the same folder in the same mode. The headline says how much the total grew or shrank, and the bars show which folders changed most. A "≥" means the folder changed by at least that much.
 
-1. Choose one local or removable drive in the sidebar.
-2. Choose **Quick scan** or **Full scan**, then **Scan drive**.
-3. Review the large-file list, sorted by size. The **Explained** tab says what well-known space users the scan found (caches, build output, virtual disks, Windows leftovers) and how to make each smaller. Click any name or folder arrow to open Explorer with that file selected. After a Full scan, **Explore scan folder** (Folders tab) and the **Map** tab (a treemap, or a sunburst of up to four rings) open any folder at once, with no new scan; **Review every file here** gives the exact list of one folder.
-4. Filter by file name, folder, type, or minimum size. Results are paginated.
-5. Optionally select files and use **Move to Recycle Bin**. A native confirmation appears first, with the total size. Nothing is deleted by scanning. A result card then shows what moved, the free space and the Recycle Bin size before and after, and anything that was left in place. Empty the Recycle Bin separately in Windows to reclaim space; DriveScope has no permanent-delete or empty-the-bin button.
+![Since the last scan, showing 9.5 GB of growth and the folders that grew and shrank most](docs/screenshots/since-last-scan.png)
 
-## Scan behavior
+DriveScope keeps up to 20 scan summaries per drive on your PC, including folder names. To stop saving them, turn off **Remember finished scans on this PC** under **Scan scope & exclusions**. To remove the saved scans for one drive, select **Clear history** twice.
 
-- **Quick:** files directly at the drive root, and Downloads, Documents, Desktop, Videos, Pictures, and Music folders at that root. On the current user's drive, also scans these folders in local user profiles, and the Known Folder locations Windows reports for the signed-in user (so redirected or localized Downloads, Documents and similar folders are included when they are on the scanned drive). Personal folders that Windows does not report may still require a full scan.
-- **Full:** all accessible folders on the chosen drive. Permission-denied entries are counted and skipped. The app does not request administrator access.
-- Exactly one scan can run at a time. The drive and mode are locked during scanning. **Stop scan** preserves partial results and labels them as such.
-- Files **strictly larger than 200 MB** are considered large. The **largest 2,000** are retained for a bounded memory footprint. The summary counts all matching files even when the list is capped.
-- Sizes use 1,024-byte units and show logical file lengths. A file with several hard-link names is counted once, at a name chosen by a fixed rule so that it does not depend on scan order or on the engine: the name in the folder whose path sorts first (ignoring case; inside one folder, the name the folder lists first). That name carries the file's bytes, folder sizes, category, file type and its row in the largest-files list. Up to one million linked files are tracked by the JavaScript scanner and four million files by the native one (the native helper then uses roughly 170 MB on a drive of a million files); past the limit extra names are counted normally and the result says so. After a whole-drive Full scan, **Where the space went** compares Windows' used space with the bytes found. File contents are never read.
-- The native engine also reads Windows file attributes. It reports the space the scanned files occupy on disk (allocation size), and it recognises cloud-only placeholders such as OneDrive online-only files: those are listed with a **Cloud only** tag, counted separately, left out of the scanned totals and the on-disk figure, and cannot be selected for the Recycle Bin, because removing them would delete the cloud copy. The JavaScript compatibility scanner cannot read attributes. Inside a cloud-sync folder it takes a file that has a size but no space allocated on disk to be online-only and treats it the same way; the one visible difference is that a tiny local file kept inside its directory record (under about 700 bytes) is then also called cloud-only, which only keeps it out of the totals and out of the Recycle Bin. Sparse and compressed files can still make logical totals differ from drive usage.
-- **Folder tree and map.** A Full scan also keeps its folder tree (each folder's size, file count, the bytes of its own files and whether it was read in full) and sends the part worth showing: folders of at least 1 MiB, at most 20,000 (when there are more, only folders strictly larger than the first one that did not fit, so equal sizes are never split by timing). The rest of a folder's size is shown as "Smaller folders". The Folders tab, **Explore scan folder** and the Map tab read from it; the tree has no file identities, which is why recycling is only offered in the exact **Review every file here** list and in the Files tab. The tree is built identically by both scan engines (on a real 455,000-file drive 5,151 of 5,152 folders were identical, the difference being `pagefile.sys` as described below). On the 1.06-million-file system drive the tree is 12,776 folders and 608 KB of data. Quick scans have no tree. Sizes in the tree are as scanned: after files go to the Recycle Bin the figures are marked partial and a new scan refreshes them.
-- **Sunburst map.** The Map tab's **Sunburst** style draws the same tree as rings: the folder shown in the middle, its contents in ring 1 and each ring after that one folder level deeper, 1 to 4 rings (three by default), with each arc's angle in proportion to its size. It is a view of the folder tree above, so opening an arc, going up and changing the rings never scan anything. Arcs narrower than about 9 pixels along their ring (never less than 2 degrees) are merged into one hatched "smaller items" arc (the folders the tree left out keep their own "Smaller folders" arc), so every ring adds up exactly to the arc it sits on, partial folders keep a dashed edge, and an arc you can open is always wide enough to hit. Each of those arcs is a labelled button: one is the tab stop and the arrow keys move between them. The choice of style and rings is kept in the window's local storage on this PC and nowhere else; without it the Map tab opens as a treemap with three rings. The geometry is in `src/sunburst.js`, which has no interface code and is unit-tested.
-- Junctions, symbolic links and Windows app-execution aliases (the `WindowsApps` shortcuts) are skipped by both scanners. Network drives are not listed. Windows lists cloud-sync folders such as OneDrive and Phone Link as links, although they are ordinary folders; both scanners read them and tell links from ordinary folders by asking for the entry's real type. Where the two scanners still differ on a real PC: packaged apps (Microsoft Store and MSIX) get virtual `Packages\…\LocalCache` folders in which Windows shows the same file under a second path. Both paths report the same file ID and a link count of 1, so the fast scanner, which compares file IDs, counts the file once, while the compatibility scanner, which only compares the names of files that report more than one link (to keep its memory flat), counts it under both paths. On one Windows 11 profile that was 376 files and 80 MB of 61.7 GB (0.13 %). A second difference is system files that Windows refuses to stat, such as `pagefile.sys` (21 GB on one test drive): the fast scanner reads their size from the folder listing and counts them, while the compatibility scanner cannot read them and reports them as skipped. With those exceptions, a scan of the whole profile (547,000 files, 8,958 of them online-only) gave identical file, folder, skipped and link counts in both scanners, and folder sizes, categories and file types that differed only by those 80 MB and by files that changed while the scans ran.
-- A background worker, bounded metadata requests, a bounded heap, throttled progress events and paginated rendering keep the interface responsive. Actual scan speed depends on storage type, number of files and permissions; full scans are directory scans, not NTFS MFT scans. On a generated warm-cache tree of 300,000 files in 30,000 folders on an SSD, the native engine took 1.2 s against 10.5 s for the JavaScript scanner (about 8.5 times faster); `node build/bench-scan.js` repeats the comparison (it also reports peak memory), and cold scans of a real drive are slower for both. On real SSD drives the native engine was 8 to 12 times faster: a 1.06-million-file system drive took 13.5 to 20 s the first time and 6 to 8 s on repeats against 166 s, and a 547,000-file data drive took 4.4 s the first time and 2.1 s on repeats against 27 to 37 s. A first scan reads folder listings from disk and a repeat finds many of them in the Windows cache; a fully cold run (right after boot, or with the cache flushed) could not be forced without administrator rights, so the first-time figures are only partly cold. No hard disk or remote network share has been measured (a network path was tested through this computer's own administrative share, which goes through the same network client).
-- Some files can be inspected but never recycled through this app: Windows, Program Files, ProgramData, AppData, the Recycle Bin, System Volume Information, `Windows.old` and the other upgrade and recovery folders, files directly at the drive root, anything inside a `.git`, `.ssh`, `.gnupg`, `.aws`, `.azure` or `.kube` folder, secrets-looking files (`.env`, SSH keys, `*.kdbx`, `*.pfx`, `*.p12`), cloud-only files, and files that have more than one hardlink name. They show a tag and a disabled checkbox. The same rules are applied again, from the file's current state, when you confirm. Changed files must be rescanned before cleanup.
-- **How the Recycle Bin is used.** Cleanup calls the Windows shell's recycle operation through Electron's `shell.trashItem`. By Electron's source, an item Windows cannot recycle (the bin is turned off for that drive, or is too small for the file) makes the call fail rather than delete the file; DriveScope reports that, checks that the file is still there, and compares the Recycle Bin's size and item count (read with the Windows `SHQueryRecycleBinW` call) before and after. That failure path was read from the source, not tested with the bin turned off, because that needs a Windows setting changed. The real path was tested on this PC: a throw-away file moved, and the bin's count and size rose by exactly that file.
-- **Cleanup log.** Each cleanup appends to `cleanup-journal.jsonl` in the app-data folder (time, path, size, outcome per file). It stays on this PC and is rotated at 5 MB.
-- **Scan history.** Each finished scan (not a stopped or failed one) adds a summary to `scan-history.json` in the app-data folder: when it ran, its folder and mode, which engine, the file and folder counts, the bytes found, the used and free space Windows reported when it ended, the 200 largest folders (path and size), the 20 largest file types and the exclusions in force. The newest 20 summaries are kept per volume (volumes are told apart by serial number, as exclusions are). **Since the last scan** compares the scan that just finished with the newest earlier scan of the same folder and the same mode, so a whole-drive Full scan is only compared with whole-drive Full scans. It leads with one line (for example "+12.9 GB since Nov 23", red when the drive grew and green when space was freed) above a bar of the drive: what was used before in blue, what was added in red, what was freed as a green hatched part, and the rest as free space. A whole-drive scan uses the used space Windows reported for both scans; a folder scan, or a drive that reported no size, uses the data the scan found instead. The bar grows from the old fill to the new one when the block comes into view, and snaps when reduced motion is on. Below it are the three folders that grew most and the three that shrank most (more behind **Show more**), matched by path, each with a bar of its own size: the part it already had, and the part that grew or went away. Before and after sizes, "not fully read" folders (dotted names) and the rest of the old figures (data found, files, space on disk, Windows' used and free space) are in tooltips and a **Details** row, and every bar has a text label with the same numbers. A folder that is among the 200 largest in only one of the two scans cannot be measured exactly: it was at most the other scan's smallest kept folder (or its 10 MB folder minimum) there, so its change is shown as a lower bound, with a "≥" and a striped bar. **Earlier scans** lists the newest four (all of them behind **Show all**) with the drive's fullness then. The file is written whole through a temporary file and a rename; a damaged file is set aside as `scan-history.json.bad` and history starts again. History stays on this PC and contains folder names. Remembering is on by default and optional: **Remember finished scans on this PC** in *Scan scope & exclusions* turns it off (what is already stored stays until you clear it, and a damaged history file does not switch it back on), and **Clear history** (two clicks) removes one drive's summaries.
-- **Space Explainer (Explained tab).** After a scan, DriveScope checks its folders and large files against a built-in list of well-known space users and lists the ones it finds: Node.js `node_modules`, the npm, Yarn, pnpm, pip, Conda, NuGet, Cargo and Gradle caches, Rust build output (only next to a `Cargo.toml`), Python virtual environments (only with a `pyvenv.cfg`), Android emulator images, WSL and Docker Desktop virtual disks, Chrome, Edge and Firefox caches, graphics shader caches, the Recycle Bin, Windows Update downloads, Delivery Optimization files, a previous Windows installation, temporary files, error reports and crash dumps, the hibernation, page and swap files, restore points, `WinSxS`, the Windows Installer cache, Steam's unfinished downloads and shader cache, and Adobe's media cache. Each entry says what it is, whether it comes back by itself, how much making it smaller can free (about its size, at most its size, or "Windows decides"), and the official way to do it: the program's own command, Windows' own page, or "keep it". Places match by path in any user profile and on any drive, case-insensitively. A place inside another listed place belongs to the outer one, so nothing is counted twice. Sizes are the scan's own figures (folders under 1 MiB are not in a Full scan's folder tree, and a Quick scan only offers its largest folders). The Folders and Files tabs tag listed places with **Explained**, which opens their entry. **DriveScope removes none of these itself and runs no command.** **Copy** puts the command shown on the clipboard for you to run. **Open …** buttons open only a fixed list of Windows pages and programs: Storage settings (`ms-settings:storagesense`), Storage Sense (`ms-settings:storagepolicies`), Disk Cleanup (`cleanmgr.exe`), System Protection (`SystemPropertiesProtection.exe`), Installed apps and the Recycle Bin. The interface can only name an entry and step, or a page by its id, so no other text or address can be copied or opened through it. Finding these places reads nothing new, except that it checks whether a `Cargo.toml` or `pyvenv.cfg` exists for at most 500 candidate folders. The commands and page names come from the tools' and Microsoft's documentation as of 2026; a tool's own documentation is the authority if they differ.
-- No file uploads, telemetry or automatic cleanup. What DriveScope keeps on this PC is your scan settings (exclusions), the cleanup log and the scan history described above.
+### 7. Free up space
 
-## Develop
+Select files in the **Files** tab, then choose **Move to Recycle Bin**. To pick files from one folder, use **Review every file here**. A Windows dialog shows the total size and asks you to confirm. Afterwards DriveScope shows what moved and what it left in place.
 
-Requires Node.js and npm. Building the native helper also requires Rust with the MSVC build tools (Visual Studio Build Tools, "Desktop development with C++").
+![Two videos selected, with the Move to Recycle Bin button at the bottom of the window](docs/screenshots/cleanup.png)
+
+Moving files to the Recycle Bin does not free space yet. Empty the bin in Windows to get the space back. If you move a file that is in a OneDrive folder, it is also removed from OneDrive online, and the confirmation says so.
+
+### Export and zoom
+
+**Export view CSV** saves all results that match the current filters. When you select files, the button changes to **Export selected CSV**. The report includes full paths, so check it before you share it. DriveScope will not overwrite an existing file.
+
+Press **Ctrl** with **+** or **-** to change the interface size (75% to 200%), and **Ctrl+0** to reset it.
+
+## Privacy and safety
+
+- DriveScope has no uploads, telemetry or account.
+- Scanning lists folders and reads details such as names, sizes and dates. It does not read what is inside your files, and it does not change them.
+- Cleanup happens only when you select files and confirm. It uses the Windows Recycle Bin. DriveScope has no permanent-delete button and no button to empty the bin. If Windows won't recycle a file, DriveScope tells you.
+- Before moving a file, DriveScope checks it again. If it changed since the scan, it stays where it is.
+- Some files are shown but can't be recycled here:
+  - Anything in Windows, Program Files, ProgramData, AppData, the Recycle Bin, System Volume Information, or Windows upgrade and recovery folders such as `Windows.old`.
+  - Files at the top of a drive.
+  - Anything in a `.git`, `.ssh`, `.gnupg`, `.aws`, `.azure` or `.kube` folder.
+  - Files that look like secrets, such as `.env` files, SSH keys, and `.kdbx`, `.pfx` or `.p12` files.
+  - Online-only cloud files, and files with more than one hardlink name.
+- On your PC, DriveScope keeps your settings, a log of each cleanup, and the scan history if it is turned on.
+
+## Requirements
+
+- 64-bit Windows 10 or later (the minimum for Electron, which DriveScope is built with). DriveScope is developed on Windows 11.
+- A local or removable drive. Network drives are not listed.
+- Windows PowerShell, which comes with Windows.
+
+## Build from source
+
+You need Node.js and npm. To build the fast scanner you also need Rust and the MSVC build tools (in Visual Studio Build Tools, choose "Desktop development with C++").
 
 ```powershell
 npm ci
-cargo build --release --locked --manifest-path native/drivescope-scan/Cargo.toml
-npm start
-npm test
-npm run verify-ui
-npm run build
 ```
 
-Without a built helper the app and `npm test` still work: the app uses the JavaScript scanner and the parity tests are skipped. `npm run build` builds the helper first, checks that it answers its version handshake and packages it as `resources/native/drivescope-scan.exe`, so the installer's file manifest covers it. If the MSVC linker is not installed, set `DRIVESCOPE_CARGO_TOOLCHAIN` (for example `stable-x86_64-pc-windows-gnu`) for a local-only build; release builds should use MSVC.
+```powershell
+cargo build --release --locked --manifest-path native/drivescope-scan/Cargo.toml
+```
 
-`npm test` checks hard-link counting, exact file identity, Known Folder quick scans, volume-keyed settings, pause and resume (including through the real worker thread), the reconciliation math, traversal, thresholds, totals, largest-file retention, quick/full/custom scope, exclusions, date filters, CSV escaping, junction handling and cancellation. `npm run verify-ui` discovers real drives and uses disposable local fixtures to check filters, selections, mode changes, busy-state locking, IPC restrictions, focus and narrow layout. Native folder picker and save-dialog choices are simulated; worker traversal, preference persistence and CSV file writes are real. It does not recycle user files or launch Explorer. Native dialogs follow [Electron’s dialog API](https://www.electronjs.org/docs/latest/api/dialog).
+```powershell
+npm start
+```
 
-Electron's isolated renderer calls a small preload API; filesystem and Explorer operations live in the main process. See [Electron shell API](https://www.electronjs.org/docs/latest/api/shell) and [Electron security guidance](https://www.electronjs.org/docs/latest/tutorial/security/).
+Without the Rust helper, the app uses its JavaScript scanner and the tests that compare the two are skipped.
+
+| Command | What it does |
+| --- | --- |
+| `npm test` | Runs the unit tests. |
+| `npm run verify-ui` | Checks the interface in the real app, using temporary test files. Recycle calls and native dialog choices are simulated. |
+| `npm run build` | Builds the Rust helper, the installer and the portable file into `release/`. |
+
+[How DriveScope works](docs/how-it-works.md) covers the two scan engines, how sizes are counted, the exact cleanup rules and the installer checks.
+
+## Help and more information
+
+- Found a bug or have a question? [Open an issue](https://github.com/SanX4/DriveScope/issues). First check any screenshots and reports for personal file names.
+- For security problems, follow [SECURITY.md](SECURITY.md) and don't open a public issue.
+- Release notes are in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
-DriveScope is licensed under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE) for third-party components, which keep their own licences. Contributions are accepted under the same licence.
+DriveScope is licensed under the [Apache License, Version 2.0](LICENSE). [NOTICE](NOTICE) lists third-party components, which keep their own licences. Contributions are accepted under the same licence.
