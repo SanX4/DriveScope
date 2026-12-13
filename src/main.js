@@ -315,7 +315,7 @@ app.whenReady().then(async () => {
   if(!primaryInstance) return;
   nativeTheme.themeSource = 'dark';
   Menu.setApplicationMenu(null);
-  win = new BrowserWindow({width: 1280, height: 960, minWidth: 760, minHeight: 620, backgroundColor: '#0b0c0f', title: 'DriveScope', icon: path.join(__dirname,'assets','icon.ico'), show: !verify, webPreferences: {preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: !verify, offscreen: verify}});
+  win = new BrowserWindow({width: 1280, height: 960, minWidth: 760, minHeight: 620, backgroundColor: '#000000', title: 'DriveScope', icon: path.join(__dirname,'assets','icon.ico'), show: !verify, webPreferences: {preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: !verify, offscreen: verify}});
   win.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
   win.webContents.on('will-navigate', e => e.preventDefault());
   win.webContents.on('before-input-event', (event,input) => {

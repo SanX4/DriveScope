@@ -508,7 +508,7 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLaun
       assert.equal(await evaluate(`${mediaBar}.getAttribute("role")`),'img');
       assert.match(await evaluate(`${mediaBar}.getAttribute("aria-label")`),/^Media: 20\.0 MB → 35\.0 MB/,'A bar has an accessible name that carries the numbers');
       assert.equal(await evaluate('document.getElementById("more-changes").hidden'),true,'Three rows or fewer need no "Show more"');
-      assert.match(await evaluate('document.getElementById("since-fine").textContent'),/Compared with the Full scan of the whole drive of .*≥ marks a lower bound/);
+      assert.match(await evaluate('document.getElementById("since-fine").textContent'),/Compared with the Full scan of the whole drive of .*≥ and ≤ mark a limit/);
       assert.equal((await texts('#past li')).length,2);
       assert.deepEqual(await texts('#past .tag'),['this scan']);
       assert.ok((await texts('#past li'))[0].includes('this scan')&&!(await texts('#past li'))[1].includes('this scan'));
@@ -525,7 +525,7 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLaun
       assert.deepEqual(await capWidths(),['2.34%','0%','5.86%'],'What is left stays, the freed part is its own share');
       assert.match(await evaluate('document.getElementById("cap-bar").getAttribute("aria-label")'),/^Used 24\.0 MB of 1\.0 GB, 60\.0 MB less than the last scan$/);
       const shrank3=await texts('#shrank li');
-      assert.ok(shrank3.includes('Media−15.0 MB')&&shrank3.some(t=>t.startsWith('Fresh≥ −')),'Shrinking folders, with the dropped one as a lower bound: '+shrank3.join(' | '));
+      assert.ok(shrank3.includes('Media−15.0 MB')&&shrank3.some(t=>t.startsWith('Fresh≤ −')),'Shrinking folders, with the dropped one as a lower bound: '+shrank3.join(' | '));
       assert.match(await titleOf('#shrank','Fresh'),/no longer among the largest folders.*shrank by at least/);
       assert.equal((await texts('#past li')).length,3);
       // The bar starts from the old fill and flows to the new one while the block is on screen (here it recedes from 8.2% to 2.3%).
