@@ -1,13 +1,12 @@
 # Security policy
 
-DriveScope is a local, read-only Windows storage inspector. It has no accounts, backend,
-telemetry, uploads or auto-update.
-
 ## Reporting a vulnerability
 
-Please do not open a public issue for a security problem. Use GitHub's private reporting:
-**Security → Report a vulnerability** on this repository, and include the DriveScope version,
-your Windows version and steps to reproduce.
+Please do not open a public issue. Use GitHub's private reporting instead:
+[Report a vulnerability](https://github.com/SanX4/DriveScope/security/advisories/new).
+
+Say what an attacker can do, how to reproduce it, and your DriveScope and Windows versions. This is
+a small project, so there is no promised response time.
 
 ## What is in scope
 
@@ -19,9 +18,15 @@ your Windows version and steps to reproduce.
 - Recycle Bin cleanup acting on a file that was not selected, was changed after the scan, or sits in
   a protected location.
 - Report export overwriting an existing file.
-- Installer or uninstaller touching files it does not own.
+- The installer or uninstaller touching files it does not own.
 - Renderer isolation (context isolation, sandbox, CSP) and the preload API surface.
 
 ## Supported versions
 
-Only the latest release receives fixes.
+Only the latest release gets fixes.
+
+## Good to know
+
+- DriveScope has no accounts, backend, telemetry, uploads or automatic updates.
+- Releases are not code-signed. Check downloads against `SHA256SUMS.txt` from the release.
+- Exported reports and the scan history contain file and folder paths.
