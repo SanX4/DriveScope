@@ -96,7 +96,7 @@ To remove an app, select **Manage applications** and use the Windows uninstaller
 
 ### 6. See what changed since the last scan
 
-When a scan finishes, **Since the last scan** compares it with the previous scan of the same folder in the same mode. The headline says how much the total grew or shrank, and the bars show which folders changed most. A "≥" means the folder changed by at least that much.
+When a scan finishes, **Since the last scan** compares it with the previous scan of the same folder in the same mode. The headline says how much the total grew or shrank, and the bars show which folders changed most. A "≥" or "≤" means the folder grew or shrank by at least that much.
 
 ![Since the last scan, showing 9.5 GB of growth and the folders that grew and shrank most](docs/screenshots/since-last-scan.png)
 

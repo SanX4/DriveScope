@@ -105,7 +105,7 @@ function render(box, expanded, index, {depth, files = [], format, percent, onOpe
       const angle = (a.start + a.end) / 2, flip = angle > Math.PI;
       const t = el('text', {class: 'sb-label', 'text-anchor': 'middle', dy: '.35em',
         transform: `translate(${cx} ${cy}) rotate(${(angle * 180 / Math.PI - 90).toFixed(2)}) translate(${mid(a.ring).toFixed(2)} 0) rotate(${flip ? 180 : 0})`}, labels);
-      if (!fit(t, a.name, ring.outer - ring.inner - 10)) t.remove();
+      if (!fit(t, a.kind === 'files' ? 'Files' : a.name, ring.outer - ring.inner - 10)) t.remove();
     }
   }
   box.append(svg);

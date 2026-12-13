@@ -43,9 +43,9 @@
     return {kind: grew ? 'grew' : 'shrank', keep: 1 - change, change, bound: Boolean(r.atLeast)};
   }
 
-  // The change as shown next to a bar: "+5.5 GB", "−701.3 MB", and "≥ +2.9 GB" when it is only a lower bound.
+  // The change as shown next to a bar: "+5.5 GB", "−701.3 MB", and "≥ +2.9 GB" or "≤ −2.9 GB" when it is only a bound.
   function amount(delta, fmt, bound) {
-    return (bound ? '≥ ' : '') + (delta > 0 ? '+' : delta < 0 ? '−' : '') + fmt(Math.abs(delta));
+    return (bound ? (delta < 0 ? '≤ ' : '≥ ') : '') + (delta > 0 ? '+' : delta < 0 ? '−' : '') + fmt(Math.abs(delta));
   }
 
   // A sentence for a folder row: its name, how it changed, and what is only a bound. Used as tooltip and accessible name.

@@ -83,11 +83,11 @@ test('a folder in only one list is a lower bound: striped, grew or shrank by at 
   assert.equal(empty.change, 0); assert.equal(empty.keep, 1);
 });
 
-test('amounts carry the sign, and a bound says so with ≥', () => {
+test('amounts carry the sign, and a bound says so with ≥ for growth and ≤ for shrinking', () => {
   assert.equal(amount(5.5 * GB, fmt, false), '+5.5 GB');
   assert.equal(amount(-1.1 * GB, fmt, false), '−1.1 GB');
   assert.equal(amount(2 * GB, fmt, true), '≥ +2.0 GB');
-  assert.equal(amount(-2 * GB, fmt, true), '≥ −2.0 GB');
+  assert.equal(amount(-2 * GB, fmt, true), '≤ −2.0 GB');
   assert.equal(amount(0, fmt, false), '0.0 GB');
 });
 
