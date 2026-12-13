@@ -302,7 +302,7 @@ function renderHistory(h) {
     }
     $('since').replaceChildren(...rows.flatMap(([label, value]) => [node('dt', '', label), node('dd', '', value)]));
     $('since-details').hidden = !c; $('since-details').open = false;
-    $('since-fine').textContent = c ? `Compared with the ${scanKind(h.previous)} of ${when(c.since)}. Folder changes cover the 200 largest folders of each scan, and nested folders overlap. ≥ marks a lower bound: that folder is among the largest in only one of the two scans, so it changed by at least that much. Dotted names were not fully read.` : '';
+    $('since-fine').textContent = c ? `Compared with the ${scanKind(h.previous)} of ${when(c.since)}. Folder changes cover the 200 largest folders of each scan, and nested folders overlap. ≥ and ≤ mark a limit: that folder is among the largest in only one of the two scans, so it changed by at least that much. Dotted names were not fully read.` : '';
     $('since-folders').hidden = !c || !(c.growing.length || c.shrinking.length);
     $('grew-block').hidden = !c || !c.growing.length; $('shrank-block').hidden = !c || !c.shrinking.length;
     $('grew').replaceChildren(...(c ? c.growing : []).map(changeItem)); $('shrank').replaceChildren(...(c ? c.shrinking : []).map(changeItem));

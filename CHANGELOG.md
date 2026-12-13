@@ -4,6 +4,14 @@ User-facing notes. Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Easier to read
+
+- The window, sidebar and panels are pure black instead of dark grey, with slightly stronger borders to keep them apart. Greys are neutral instead of blue-tinted, so colour is left for the accent and the data.
+- Small buttons, notes, badges and tags are at least 11px, and the small disclosure links are easier to click.
+- A folder that shrank by an unknown amount shows "≤ −140 MB" instead of "≥ −140 MB", which read backwards.
+- In the sunburst, a folder's own files are labelled "Files" instead of a cut-off "Files in t…".
+- On narrow windows the six result tabs take two rows and the folder path no longer squeezes against its buttons.
+
 ## [1.6.0] - 2026-11-24
 
 Minor release: new views and no breaking changes. Settings, exclusions and scan history are read as before.
