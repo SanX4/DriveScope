@@ -1,0 +1,34 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please remove file names, paths and anything else you would not want public.
+  - type: input
+    attributes:
+      label: DriveScope version
+      placeholder: 1.6.0
+    validations:
+      required: true
+  - type: dropdown
+    attributes:
+      label: Which copy
+      options: [Installed with Setup, Portable, Built from source]
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Windows version
+      placeholder: Windows 11 24H2
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What you did, what you expected, what happened
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Screenshot
+      description: Check it for personal file names first.
