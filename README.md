@@ -1,173 +1,247 @@
-<h1>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="brand/svg/lockup-horizontal-dark.svg">
-    <img src="brand/svg/lockup-horizontal-light.svg" alt="DriveScope" width="320">
-  </picture>
-</h1>
+<p align="center">
+  <img src="brand/png/app-icon-256.png" width="128" height="128" alt="DriveScope icon: a disc split into blue map blocks on a black tile">
+</p>
 
-DriveScope is a Windows app that shows what is taking up space on your drives. It finds large files and folders, maps them, explains well-known space users such as caches and virtual disks, and shows what changed since your last scan. It runs on your PC and uploads nothing.
+<h1 align="center">DriveScope</h1>
 
-[Download](#download-and-install) · [How to use it](#how-to-use-it) · [Privacy and safety](#privacy-and-safety) · [Build from source](#build-from-source)
+<p align="center">
+  <b>A disk space analyzer for Windows, built with Electron and a Rust scanner.</b><br>
+  It shows what is filling your drives, explains it in plain words, and is careful with your files.
+</p>
 
-![DriveScope showing a demo drive as a sunburst map, with the drive list on the left](docs/screenshots/hero.png)
+<p align="center">
+  <img alt="Scanner written in Rust" src="https://img.shields.io/badge/scanner-Rust-b7410e?style=flat-square&logo=rust">
+  <img alt="Windows 10 and 11, 64-bit" src="https://img.shields.io/badge/Windows%2010%20%C2%B7%2011-x64-2f7bf5?style=flat-square">
+  <img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-3a3a3a?style=flat-square">
+  <img alt="Privacy: no uploads" src="https://img.shields.io/badge/privacy-no%20uploads-d69e2e?style=flat-square">
+  <br>
+  <a href="https://github.com/SanX4/DriveScope/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/SanX4/DriveScope?style=flat-square&label=release&color=8c6a22"></a>
+  <a href="https://github.com/SanX4/DriveScope/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/SanX4/DriveScope/total?style=flat-square&color=8c6a22"></a>
+  <a href="https://github.com/SanX4/DriveScope/actions/workflows/ci.yml"><img alt="Checks" src="https://img.shields.io/github/actions/workflow/status/SanX4/DriveScope/ci.yml?style=flat-square&label=checks"></a>
+</p>
 
-All screenshots here use made-up demo data.
+<p align="center">
+  <a href="https://github.com/SanX4/DriveScope/releases/latest"><b>⬇ Download for Windows</b></a> ·
+  <a href="#features">Features</a> ·
+  <a href="#everything-in-the-box">Everything in the box</a> ·
+  <a href="#careful-with-your-files">Your files</a> ·
+  <a href="#under-the-hood">Under the hood</a> ·
+  <a href="#build-from-source">Build</a>
+</p>
 
-## What it does
+<br>
 
-- Scans one local or removable drive, or a single folder on it.
-- Lists large files (more than 200 MB) and large folders, with search, filters and sorting.
-- Draws the folders as a treemap or a sunburst after a Full scan.
-- Explains common space users and how to shrink them.
-- Lists the applications and driver packages that Windows has registered on the drive.
-- Compares each scan with the previous one of the same kind.
-- Moves files you select to the Recycle Bin, after you confirm.
-- Exports results as a CSV report.
+<p align="center">
+  <img src="docs/images/main.png" alt="DriveScope showing a demo drive as a sunburst map, with the drive list at the side" width="100%">
+  <br>
+  <sub>A full scan of a drive, drawn as rings of folders.<br>
+  Every picture here is the real app showing made-up demo drives and files.</sub>
+</p>
 
-## Download and install
+<br>
 
-Get the latest version from the [Releases page](https://github.com/SanX4/DriveScope/releases/latest). There are two builds for 64-bit Windows.
+<table>
+  <tr>
+    <td width="25%" valign="top">
+      <h3>🗺️ See it at a glance</h3>
+      Treemap and sunburst maps of your folders. After a full scan, opening a folder is instant.
+    </td>
+    <td width="25%" valign="top">
+      <h3>💡 Explains the space</h3>
+      Names caches, build output, virtual disks and old Windows files, and says how to shrink each one.
+    </td>
+    <td width="25%" valign="top">
+      <h3>🛡️ Careful with files</h3>
+      Scans never read file contents. The only change it can make is moving files you pick to the Recycle Bin.
+    </td>
+    <td width="25%" valign="top">
+      <h3>🎒 Install or carry</h3>
+      A setup program that needs no administrator rights, or a single portable file.
+    </td>
+  </tr>
+</table>
 
-| File | What you get |
-| --- | --- |
-| `DriveScope-<version>-Setup.exe` | An offline installer for your Windows account. You choose the folder. It adds a Start menu entry and, if you like, a desktop shortcut. |
+<br>
+
+## Features
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/treemap.png" alt="The treemap of a demo user folder, with tiles for AppData, Videos and Downloads sized by the space they use" width="100%">
+      <br>
+      <sub>The treemap, one folder level at a time.</sub>
+      <h3>Walk the map</h3>
+      Switch between tiles and rings. Click a folder to go into it, use the path buttons to go back, and draw one to four levels of rings.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/since-last-scan.png" alt="Since the last scan: 9.5 GB of growth on a bar of the drive, the folders that grew and shrank most, and earlier scans" width="100%">
+      <br>
+      <sub>Two scans, six demo days apart.</sub>
+      <h3>See what changed</h3>
+      Each scan is compared with the last one of the same kind. One bar shows what was added and freed, and the folders behind it.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/explained.png" alt="The Explained tab: Docker and Linux disks, an old Windows version and Rust build files, each with a size and advice" width="100%">
+      <br>
+      <sub>The Explained tab with one entry open.</sub>
+      <h3>Know what you are looking at</h3>
+      Each entry says what it is, whether it comes back, and the official way to free it. Commands are copied for you to run, never run for you.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/files.png" alt="The Files tab: large files with their location, date and size, some marked Protected or Explained" width="100%">
+      <br>
+      <sub>Large files, biggest first.</sub>
+      <h3>Find the big ones</h3>
+      Files over 200 MB and large folders, with search, filters for type, size and age, and sorting. Click a name to see it in File Explorer.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/cleanup.png" alt="Two videos selected, with their total size and the Move to Recycle Bin button" width="100%">
+      <br>
+      <sub>Two recordings picked for the Recycle Bin.</sub>
+      <h3>Clean up with a safety net</h3>
+      Select files, confirm the total, and they go to the Recycle Bin. A result card shows what moved and what was left in place.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/applications.png" alt="The Applications tab: two demo games with publisher, version and measured folder size" width="100%">
+      <br>
+      <sub>Applications on the selected drive.</sub>
+      <h3>Check your apps</h3>
+      Desktop and Store apps with their sizes, and driver packages for review. Removing one is left to Windows' own uninstaller.
+    </td>
+  </tr>
+</table>
+
+<br>
+
+## Everything in the box
+
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <h4>🔎 Scanning</h4>
+      Quick scan of personal folders · full scan · one folder only · saved exclusions · pause, resume and stop · links and junctions skipped
+    </td>
+    <td width="33%" valign="top">
+      <h4>🗂️ Reviewing</h4>
+      Large files and folders · file types · search, filters and sorting · treemap · sunburst · applications and drivers
+    </td>
+    <td width="33%" valign="top">
+      <h4>🕓 History</h4>
+      Up to 20 scan summaries per drive · comparison with the last scan · can be turned off or cleared
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">
+      <h4>♻️ Cleanup</h4>
+      Recycle Bin only · size confirmation · files checked again before moving · protected places · cleanup log
+    </td>
+    <td width="33%" valign="top">
+      <h4>📤 Export</h4>
+      CSV report of the current view or selection · never overwrites a file
+    </td>
+    <td width="33%" valign="top">
+      <h4>🖥️ Comfort</h4>
+      Pure black theme · zoom from 75% to 200% · keyboard access · follows reduced motion and high contrast
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/images/scan.png" alt="The drive summary with free space, large files and files scanned, above the Quick scan and Full scan switch and the Scan drive button" width="80%">
+</p>
+
+Step-by-step instructions are in [`docs/USAGE.md`](docs/USAGE.md).
+
+## Careful with your files
+
+A cleanup tool is one wrong click away from losing something, so the first rule of this project is
+that nothing leaves your drive by surprise.
+
+- Scanning reads **names, sizes and dates**, never what is inside a file.
+- Nothing moves until you **select files and confirm**.
+- Cleanup goes to the **Recycle Bin**. There is no permanent delete and no empty-the-bin button.
+- A file that **changed since the scan** stays where it is.
+- Files in **Windows, Program Files, AppData** and similar places, and files that look like secrets,
+  are shown but cannot be recycled.
+- Nothing is uploaded. There is no account and no telemetry.
+
+The exact rules are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md#cleanup).
+
+## Download
+
+Get the files from the [latest release](https://github.com/SanX4/DriveScope/releases/latest). They
+need 64-bit Windows 10 or later.
+
+| File | What it is |
+|---|---|
+| `DriveScope-<version>-Setup.exe` | Installs for your user, without administrator rights. You choose the folder and a desktop shortcut. |
 | `DriveScope-<version>-Portable.exe` | A single file that runs without installing. |
+| `SHA256SUMS.txt` | Checksums of the files above. |
 
-Both builds use the same DriveScope settings for your Windows account. You don't need Node.js, an account or administrator rights. DriveScope does not update itself, so download new versions from the same page.
+> [!NOTE]
+> The downloads are not code-signed, so Windows SmartScreen may warn the first time you run them
+> ("More info", then "Run anyway"). To check a file against `SHA256SUMS.txt`, run
+> `Get-FileHash` on it in PowerShell.
 
-### The Windows warning
+> [!IMPORTANT]
+> DriveScope is developed and tested on Windows 11, mostly on one computer. Check what you select
+> before you recycle it, and please [report what breaks](https://github.com/SanX4/DriveScope/issues).
 
-The files are not code-signed, so Windows may show a SmartScreen warning ("Windows protected your PC") the first time you run one. Before you continue, you can compare the file's checksum with `SHA256SUMS.txt` from the same release. Run this in PowerShell, in the folder you downloaded to:
+### Known gaps
 
-```powershell
-Get-FileHash .\DriveScope-*.exe -Algorithm SHA256
-```
+- Windows only.
+- No code signing and no automatic updates.
+- Network drives are not listed.
+- The maps need a full scan.
+- Scan speed has not been measured on a hard disk.
+- The driver list is not a complete inventory of the Windows Driver Store.
 
-If it matches and you want to run the file, choose **More info**, then **Run anyway**.
+## Under the hood
 
-### Installing, updating and removing
+- **Two scanners, one answer:** `native/drivescope-scan` is a Rust helper that only lists folders.
+  A JavaScript scanner stands in without it, and tests compare the two.
+- **A locked-down window:** the Electron interface is sandboxed, with a strict content security
+  policy and a small preload API.
+- **Plain JavaScript interface:** no framework, and the maps are drawn by the app itself.
+- **Tested:** about 200 unit tests, a check that drives the real app, and install and uninstall runs.
 
-- Choose an empty folder, or the folder where DriveScope is already installed.
-- Close DriveScope before you update or uninstall it. Setup will not close it for you.
-- Uninstall from **Installed apps** in Windows. Your settings and scan history stay on the PC, and so do any files you added to or changed in the install folder.
-
-## How to use it
-
-### 1. Pick a drive and scan it
-
-Choose a drive in the sidebar, choose a scan mode, then select **Scan drive**.
-
-- **Quick scan** checks the files at the top of the drive and the usual personal folders, such as Downloads, Documents, Desktop, Pictures, Videos and Music.
-- **Full scan** reads every folder your account can access. The map needs a Full scan.
-
-You can pause or stop a scan. A stopped scan keeps its results and marks them as partial. DriveScope counts the folders it can't open and skips them. It also skips links and junctions.
-
-![The drive summary above the Quick scan and Full scan switch and the Scan drive button](docs/screenshots/scan.png)
-
-To scan only one folder, or to leave folders out, open **Scan scope & exclusions**. DriveScope saves exclusions for each drive and applies them from the next scan.
-
-### 2. Review large files and folders
-
-The **Files** tab lists files over 200 MB, largest first, and keeps the largest 2,000. Search by name or path, filter by type, size or modification date, and change the sort order. Select a file name to show it in File Explorer.
-
-![The Files tab, where some files carry Protected and Explained tags](docs/screenshots/files.png)
-
-The **Folders** tab lists large folders. A folder's size includes everything inside it, so parent and child rows overlap and should not be added together. After a Full scan, folders open at once. After a Quick scan, opening a folder scans that folder first.
-
-### 3. See the layout on the map
-
-After a Full scan, the **Map** tab shows the folders sized by the space they use. Select a folder to go into it. Use the path buttons above the map to go back.
-
-You can switch between two styles. The sunburst, shown at the top of this page, draws one to four levels of folders as rings. In it you can also go up by selecting the centre or pressing Escape. The treemap shows one level at a time as tiles:
-
-![The treemap of a demo user folder, with tiles for AppData, Videos, Downloads and other folders](docs/screenshots/map-treemap.png)
-
-### 4. Find out what is using the space
-
-The **Explained** tab picks out well-known space users among the scan results, for example package caches, build output, WSL and Docker disks, browser caches and old Windows files. Open an entry to see what it is and what you can do about it. Some entries give a command to copy, and some open the matching Windows page. DriveScope does not run the commands, and nothing on this tab deletes anything.
-
-![The Explained tab with the Rust build files entry open, showing the cargo clean command and a Copy button](docs/screenshots/explained.png)
-
-### 5. Check applications and drivers
-
-The **Applications** tab lists desktop and Store apps installed on the selected drive. A size can be an estimate from Windows, a measurement from a Full scan, or unknown, and the list says which. Apps that share a folder can have overlapping sizes. If an app's install folder no longer exists, the entry says **Folder not found**.
-
-To remove an app, select **Manage applications** and use the Windows uninstaller. The **Drivers** tab lists driver packages for review. It is not a full list of the drivers on your PC.
-
-### 6. See what changed since the last scan
-
-When a scan finishes, **Since the last scan** compares it with the previous scan of the same folder in the same mode. The headline says how much the total grew or shrank, and the bars show which folders changed most. A "≥" or "≤" means the folder grew or shrank by at least that much.
-
-![Since the last scan, showing 9.5 GB of growth and the folders that grew and shrank most](docs/screenshots/since-last-scan.png)
-
-DriveScope keeps up to 20 scan summaries per drive on your PC, including folder names. To stop saving them, turn off **Remember finished scans on this PC** under **Scan scope & exclusions**. To remove the saved scans for one drive, select **Clear history** twice.
-
-### 7. Free up space
-
-Select files in the **Files** tab, then choose **Move to Recycle Bin**. To pick files from one folder, use **Review every file here**. A Windows dialog shows the total size and asks you to confirm. Afterwards DriveScope shows what moved and what it left in place.
-
-![Two videos selected, with the Move to Recycle Bin button at the bottom of the window](docs/screenshots/cleanup.png)
-
-Moving files to the Recycle Bin does not free space yet. Empty the bin in Windows to get the space back. If you move a file that is in a OneDrive folder, it is also removed from OneDrive online, and the confirmation says so.
-
-### Export and zoom
-
-**Export view CSV** saves all results that match the current filters. When you select files, the button changes to **Export selected CSV**. The report includes full paths, so check it before you share it. DriveScope will not overwrite an existing file.
-
-Press **Ctrl** with **+** or **-** to change the interface size (75% to 200%), and **Ctrl+0** to reset it.
-
-## Privacy and safety
-
-- DriveScope has no uploads, telemetry or account.
-- Scanning lists folders and reads details such as names, sizes and dates. It does not read what is inside your files, and it does not change them.
-- Cleanup happens only when you select files and confirm. It uses the Windows Recycle Bin. DriveScope has no permanent-delete button and no button to empty the bin. If Windows won't recycle a file, DriveScope tells you.
-- Before moving a file, DriveScope checks it again. If it changed since the scan, it stays where it is.
-- Some files are shown but can't be recycled here:
-  - Anything in Windows, Program Files, ProgramData, AppData, the Recycle Bin, System Volume Information, or Windows upgrade and recovery folders such as `Windows.old`.
-  - Files at the top of a drive.
-  - Anything in a `.git`, `.ssh`, `.gnupg`, `.aws`, `.azure` or `.kube` folder.
-  - Files that look like secrets, such as `.env` files, SSH keys, and `.kdbx`, `.pfx` or `.p12` files.
-  - Online-only cloud files, and files with more than one hardlink name.
-- On your PC, DriveScope keeps your settings, a log of each cleanup, and the scan history if it is turned on.
-
-## Requirements
-
-- 64-bit Windows 10 or later (the minimum for Electron, which DriveScope is built with). DriveScope is developed on Windows 11.
-- A local or removable drive. Network drives are not listed.
-- Windows PowerShell, which comes with Windows.
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) describes how it works.
 
 ## Build from source
 
-You need Node.js and npm. To build the fast scanner you also need Rust and the MSVC build tools (in Visual Studio Build Tools, choose "Desktop development with C++").
+You need Node.js and Git. For the fast scanner you also need the Rust toolchain and Visual Studio
+Build Tools (MSVC).
 
 ```powershell
 npm ci
-```
-
-```powershell
 cargo build --release --locked --manifest-path native/drivescope-scan/Cargo.toml
-```
-
-```powershell
 npm start
 ```
 
-Without the Rust helper, the app uses its JavaScript scanner and the tests that compare the two are skipped.
+The installer and the portable file are built with:
 
-| Command | What it does |
-| --- | --- |
-| `npm test` | Runs the unit tests. |
-| `npm run verify-ui` | Checks the interface in the real app, using temporary test files. Recycle calls and native dialog choices are simulated. |
-| `npm run build` | Builds the Rust helper, the installer and the portable file into `release/`. |
+```powershell
+npm run build
+```
 
-[How DriveScope works](docs/how-it-works.md) covers the two scan engines, how sizes are counted, the exact cleanup rules and the installer checks.
+`npm test` and `npm run verify-ui` run the checks. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Help and more information
+## Security
 
-- Found a bug or have a question? [Open an issue](https://github.com/SanX4/DriveScope/issues). First check any screenshots and reports for personal file names.
-- For security problems, follow [SECURITY.md](SECURITY.md) and don't open a public issue.
-- Release notes are in [CHANGELOG.md](CHANGELOG.md).
+Please report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
 
-## License
+## License and credits
 
-DriveScope is licensed under the [Apache License, Version 2.0](LICENSE). [NOTICE](NOTICE) lists third-party components, which keep their own licences. Contributions are accepted under the same licence.
+DriveScope is licensed under the [Apache License, Version 2.0](LICENSE).
+
+It is built with [Electron](https://www.electronjs.org) and [Rust](https://www.rust-lang.org). See
+[ATTRIBUTION.md](ATTRIBUTION.md) and [NOTICE](NOTICE). What comes next is in
+[ROADMAP.md](ROADMAP.md), and release notes are in [CHANGELOG.md](CHANGELOG.md).
+
+<sub>DriveScope is an independent project. It is not made, sponsored or endorsed by Microsoft.
+"Windows" is a trademark of the Microsoft group of companies.</sub>

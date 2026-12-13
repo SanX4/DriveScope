@@ -1,6 +1,6 @@
-# How DriveScope works
+# Architecture: how DriveScope works
 
-Detailed behaviour, limits and developer notes. For installing and using the app, see the [README](../README.md). For what changed in each release, see the [changelog](../CHANGELOG.md).
+Detailed behaviour, limits and developer notes. For installing the app see the [README](../README.md), and for using it see [USAGE.md](USAGE.md). For what changed in each release, see the [changelog](../CHANGELOG.md).
 
 - [Scanning](#scanning)
 - [How sizes are counted](#how-sizes-are-counted)
