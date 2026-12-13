@@ -4,6 +4,10 @@ User-facing notes. Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-13
+
+Patch release: a darker look and interface fixes. Settings, exclusions and scan history are read as before.
+
 ### Easier to read
 
 - The window, sidebar and panels are pure black instead of dark grey, with slightly stronger borders to keep them apart. Greys are neutral instead of blue-tinted, so colour is left for the accent and the data.
