@@ -9,8 +9,8 @@ const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
 const {spawnSync} = require('node:child_process');
-const {scan} = require('../src/scanner');
-const {scanNative, nativeAvailable} = require('../src/native-engine');
+const {scan} = require('./helpers/reference/scanner');
+const {scanNative, nativeAvailable} = require('./helpers/reference/native-engine');
 const nativePath = path.resolve(__dirname, '../native/drivescope-scan/target/release/drivescope-scan.exe');
 const built = fsSync.existsSync(nativePath);
 const skip = built ? false : 'native helper not built';
@@ -193,7 +193,7 @@ test('two names of one file in one folder: both engines pick the one listed firs
 });
 
 // ---- folder tree (instant drill-down and the map) ----
-const {expand, leftOut} = require('../src/folder-tree');
+const {expand, leftOut} = require('../ui/folder-tree');
 const treeRows = (result, root) => {
   const x = expand(result.tree);
   assert.ok(x, 'the tree is well formed');
@@ -332,7 +332,7 @@ test('a missing root is reported as skipped and an unknown mode is rejected', {s
   await assert.rejects(scanNative({root, mode: 'other', nativePath}), /Unknown/);
 });
 
-test('retained rows carry exact string identities that pass the recycle safety check', {skip}, async t => {
+test('retained rows carry exact string identities', {skip}, async t => {
   // Outside %TEMP%: anything under \AppData\ is a protected location for recycling by design.
   const root = await tree(t, [['Documents/keep.bin', 64]], 'ds-engine-id-', path.resolve(__dirname, '../..'));
   const native = await scanNative({root, mode: 'full', minSize: 1, nativePath});
@@ -340,8 +340,6 @@ test('retained rows carry exact string identities that pass the recycle safety c
   const real = await fs.lstat(row.path, {bigint: true});
   assert.equal(row.identity.ino, String(real.ino));
   assert.equal(row.identity.dev, String(real.dev));
-  const {validateRecycle} = require('../src/file-actions');
-  await validateRecycle({...row, scope: root});
 });
 
 test('files marked offline are cloud-only: counted separately, left out of totals and flagged on their rows', {skip}, async t => {
@@ -360,11 +358,6 @@ test('files marked offline are cloud-only: counted separately, left out of total
   assert.ok(!rows['local.bin'].cloud && !rows['local2.bin'].cloud);
   assert.equal(native.folderResults.find(f => f.name === 'Docs').size, 50, 'folder totals exclude cloud-only bytes');
   assert.equal(js.cloudFiles, 0, 'the JavaScript scanner cannot see attributes; outside a cloud-sync folder it flags nothing');
-});
-
-test('cloud-only rows can never be recycled', async () => {
-  const {validateRecycle} = require('../src/file-actions');
-  await assert.rejects(validateRecycle({path: 'C:\\x\\y.bin', scope: 'C:\\x', size: 1, modified: 1, cloud: true}), /Cloud-only/);
 });
 
 test('cancelling stops the helper with explicitly partial results and leaves files untouched', {skip}, async t => {

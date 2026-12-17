@@ -11,7 +11,7 @@ const files = Object.fromEntries(fs.readdirSync(src).filter(f => f.endsWith('.rs
 const code = text => text.replace(/\/\/.*$/gm, '').split(/#\[cfg\(test\)\]/)[0];
 
 test('the helper has exactly the expected source files', () => {
-  assert.deepEqual(Object.keys(files).sort(), ['engine.rs', 'main.rs', 'winfs.rs']);
+  assert.deepEqual(Object.keys(files).sort(), ['engine.rs', 'lib.rs', 'main.rs', 'winfs.rs']);
 });
 
 test('no write, delete, rename, copy, link or file-open API appears anywhere in the helper', () => {
@@ -47,22 +47,16 @@ test('the OS surface is limited to directory listing, link detection and path/vo
   assert.deepEqual(imports.sort(), ['CloseHandle', 'GetFileInformationByHandleEx', 'GetFinalPathNameByHandleW', 'GetVolumeInformationByHandleW', 'GetVolumeInformationW', 'NtCreateFile', 'NtQueryDirectoryFile', 'RtlNtStatusToDosError']);
 });
 
-test('the packaged helper location matches what the app launches, and the build produces it first', () => {
+test('the app runs the engine in-process from the committed sources, with the C runtime linked statically', () => {
   const root = path.resolve(__dirname, '..');
-  const pkg = require('../package.json');
-  const resource = pkg.build.extraResources.find(r => r.to === 'native/drivescope-scan.exe');
-  assert.ok(resource, 'package.json must ship the helper as an extra resource');
-  assert.equal(resource.from, 'native/drivescope-scan/target/release/drivescope-scan.exe');
-  const main = fs.readFileSync(path.join(root, 'src/main.js'), 'utf8');
-  assert.ok(main.includes("path.join(process.resourcesPath, 'native', 'drivescope-scan.exe')"), 'packaged app must launch the shipped resource');
-  assert.ok(main.includes("'native', 'drivescope-scan', 'target', 'release', 'drivescope-scan.exe'"), 'development app must use the cargo output');
+  const cargo = fs.readFileSync(path.join(root, 'src-tauri/Cargo.toml'), 'utf8');
+  assert.ok(cargo.includes('drivescope-scan = { path = "../native/drivescope-scan" }'), 'the app depends on the engine crate by path');
   const release = fs.readFileSync(path.join(root, 'build/build-release.js'), 'utf8');
-  assert.ok(release.indexOf('buildNative();') < release.indexOf("build(['--win','--dir'"), 'the helper is built before packaging');
   assert.ok(release.includes("'--locked'"), 'release builds use the committed Cargo.lock');
-  assert.ok(fs.existsSync(path.join(root, 'native/drivescope-scan/Cargo.lock')), 'Cargo.lock is kept for reproducible builds');
+  assert.ok(fs.existsSync(path.join(root, 'src-tauri/Cargo.lock')) && fs.existsSync(path.join(root, 'native/drivescope-scan/Cargo.lock')), 'Cargo.lock files are kept for reproducible builds');
   const cargoConfig = fs.readFileSync(path.join(root, '.cargo/config.toml'), 'utf8');
-  assert.ok(/target-feature=\+crt-static/.test(cargoConfig), 'the helper must link the C runtime statically so no redistributable is needed');
-  assert.ok(release.includes('VCRUNTIME140'), 'the release build must verify the helper has no VC++ runtime import');
+  assert.ok(/target-feature=\+crt-static/.test(cargoConfig), 'the C runtime must be linked statically so no redistributable is needed');
+  assert.ok(release.includes('VCRUNTIME140'), 'the release build must verify the program has no VC++ runtime import');
   assert.ok(!/Cargo\.lock/.test(fs.readFileSync(path.join(root, '.gitignore'), 'utf8')), 'Cargo.lock must not be ignored');
 });
 
