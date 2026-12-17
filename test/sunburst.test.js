@@ -1,8 +1,8 @@
 'use strict';
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {arcs, arcPath, point, radii, neighbour, MAX_DEPTH, MIN_ANGLE, TAU} = require('../src/sunburst');
-const {expand} = require('../src/folder-tree');
+const {arcs, arcPath, point, radii, neighbour, MAX_DEPTH, MIN_ANGLE, TAU} = require('../ui/sunburst');
+const {expand} = require('../ui/folder-tree');
 
 const EPS = 1e-9;
 // A small deterministic generator, so a failure can be reproduced.

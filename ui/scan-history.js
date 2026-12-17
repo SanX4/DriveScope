@@ -1,4 +1,5 @@
 'use strict';
+(() => {
 // Scan history: a compact summary of each finished scan, and the comparison of two of them.
 // Pure functions: no file access. Storage is in history-store.js. Summaries hold folder paths, so they
 // stay on this PC (see the README).
@@ -150,4 +151,7 @@ function sanitize(raw) {
   return {version: 1, enabled: !(raw && typeof raw === 'object' && raw.enabled === false), volumes};
 }
 
-module.exports = {summarize, compare, comparable, previousFor, overview, withEntry, sanitize, cleanEntry, light, MAX_ENTRIES, MAX_VOLUMES, TOP_FOLDERS, TOP_TYPES, MAX_SHOWN, DEFAULT_FOLDER_FLOOR};
+const api = {summarize, compare, comparable, previousFor, overview, withEntry, sanitize, cleanEntry, light, MAX_ENTRIES, MAX_VOLUMES, TOP_FOLDERS, TOP_TYPES, MAX_SHOWN, DEFAULT_FOLDER_FLOOR};
+if (typeof module !== 'undefined') module.exports = api;
+else window.driveHistory = api;
+})();

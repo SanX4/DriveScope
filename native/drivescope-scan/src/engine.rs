@@ -881,16 +881,25 @@ fn message(sh: &Shared, elapsed_ms: u128, paused: bool, done: bool, light: bool)
     out
 }
 
-fn emit(value: &Value, controls: &Controls) {
+/// Writes one message as a JSON line to stdout (the helper's protocol). False when the parent went away.
+pub fn stdout_sink(value: &Value) -> bool {
     let mut out = std::io::stdout().lock();
-    if serde_json::to_writer(&mut out, value).is_err() || out.write_all(b"\n").is_err() || out.flush().is_err() {
-        // The parent went away: stop scanning instead of running unobserved.
-        controls.cancelled.store(true, Relaxed);
-    }
+    serde_json::to_writer(&mut out, value).is_ok() && out.write_all(b"\n").is_ok() && out.flush().is_ok()
 }
 
-/// Runs the scan to completion. Returns the process exit code.
+/// Runs the scan to completion, printing messages to stdout. Returns the process exit code.
 pub fn run(req: Request, controls: Arc<Controls>) -> i32 {
+    run_with(req, controls, stdout_sink)
+}
+
+/// Runs the scan to completion, handing every message to `sink`. A sink that returns false (nobody is listening any
+/// more) stops the scan instead of leaving it running unobserved. Returns 0.
+pub fn run_with(req: Request, controls: Arc<Controls>, mut sink: impl FnMut(&Value) -> bool) -> i32 {
+    let mut emit = |value: &Value, controls: &Controls| {
+        if !sink(value) {
+            controls.cancelled.store(true, Relaxed);
+        }
+    };
     let root = req.root.clone();
     let root_dir = Dir::open(&root).ok();
     let actual_root = root_dir.as_ref().and_then(|d| d.final_path().ok());

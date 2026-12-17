@@ -1,34 +1,29 @@
 'use strict';
+(() => {
 // The file that holds scan history (see scan-history.js). One JSON file in the app-data folder, written whole through a
 // temporary file and a rename, so a crash leaves either the old file or the new one. All calls are queued, so two
 // scans finishing close together cannot overwrite each other. A damaged file is set aside as `<name>.bad` and history
 // starts again; it is never silently replaced.
-const fs = require('node:fs/promises');
-const path = require('node:path');
-const {sanitize, withEntry} = require('./scan-history');
+const {sanitize, withEntry} = typeof module !== 'undefined' ? require('./scan-history') : window.driveHistory;
 
 const empty = () => sanitize(null);
 
-function createStore(file) {
+// `io` reaches the one stored file: read() gives its text (null when there is none), write(text) replaces it whole and
+// atomically, aside() renames it to `<name>.bad`. The app gives it three Rust commands; the tests, a scratch folder.
+function createStore(io) {
   let queue = Promise.resolve();
   const serial = fn => {const run = queue.then(() => fn()); queue = run.catch(() => {}); return run;};
   async function load() {
-    let raw;
-    try {raw = await fs.readFile(file, 'utf8');} catch (e) {if (e.code === 'ENOENT') return {state: empty(), damaged: false}; throw e;}
+    const raw = await io.read();
+    if (raw == null) return {state: empty(), damaged: false};
     try {return {state: sanitize(JSON.parse(raw)), damaged: false};}
     // A damaged file must not quietly switch remembering back on for someone who turned it off: `enabled` is
     // written first, so look for it in the text itself.
     catch (e) {if (e instanceof SyntaxError) return {state: {...empty(), enabled: !/"enabled"\s*:\s*false/.test(raw)}, damaged: true}; throw e;}
   }
-  async function save(state) {
-    await fs.mkdir(path.dirname(file), {recursive: true});
-    const temporary = file + '.tmp';
-    try {await fs.writeFile(temporary, JSON.stringify(state)); await fs.rename(temporary, file);}
-    catch (e) {await fs.rm(temporary, {force: true, recursive: true}).catch(() => {}); throw e;}
-  }
-  const setAside = async damaged => {if (damaged) await fs.rename(file, file + '.bad');};
+  const save = state => io.write(JSON.stringify(state));
+  const setAside = async damaged => {if (damaged) await io.aside();};
   return {
-    file,
     // Whether finished scans are remembered (on unless it was switched off).
     enabled: () => serial(async () => (await load()).state.enabled),
     setEnabled: enabled => serial(async () => {
@@ -62,4 +57,7 @@ function createStore(file) {
     })
   };
 }
-module.exports = {createStore};
+const api = {createStore};
+if (typeof module !== 'undefined') module.exports = api;
+else window.driveHistoryStore = api;
+})();

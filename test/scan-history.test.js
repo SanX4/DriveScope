@@ -1,7 +1,7 @@
 'use strict';
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const H = require('../src/scan-history');
+const H = require('../ui/scan-history');
 
 const MB = 1024 ** 2, GB = 1024 ** 3;
 const drive = {root: 'F:\\', total: 1000 * GB, free: 400 * GB};

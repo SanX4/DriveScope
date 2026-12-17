@@ -2,3 +2,5 @@ node_modules/
 release/
 *.log
 native/**/target/
+src-tauri/target/
+src-tauri/gen/

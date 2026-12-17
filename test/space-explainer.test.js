@@ -3,7 +3,7 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const {CATALOG, TOOLS, ADVICE, explain, markersNeeded, tagged, signature, MAX_MARKER_CHECKS, MAX_LOCATIONS} = require('../src/space-explainer');
+const {CATALOG, TOOLS, ADVICE, explain, markersNeeded, tagged, signature, MAX_MARKER_CHECKS, MAX_LOCATIONS} = require('../ui/space-explainer');
 
 const MB = 1024 ** 2;
 const folders = list => ({folders: list.map(([p, size, partial]) => ({path: p, size, partial: Boolean(partial)}))});
