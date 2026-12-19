@@ -1,0 +1,24 @@
+{
+ "keys": [
+  {
+   "root": "D:\\",
+   "serial": "a1b2c3d4",
+   "key": "vol:A1B2C3D4"
+  },
+  {
+   "root": "D:\\",
+   "serial": "",
+   "key": "D:\\"
+  },
+  {
+   "root": "E:\\",
+   "serial": "00FF00ff",
+   "key": "vol:00FF00FF"
+  },
+  {
+   "root": "C:\\",
+   "serial": "5C8EF4A3",
+   "key": "vol:5C8EF4A3"
+  }
+ ]
+}

@@ -5,7 +5,7 @@
 <h1 align="center">DriveScope</h1>
 
 <p align="center">
-  <b>A disk space analyzer for Windows, built with Electron and a Rust scanner.</b><br>
+  <b>A disk space analyzer for Windows, built with Tauri and Rust.</b><br>
   It shows what is filling your drives, explains it in plain words, and is careful with your files.
 </p>
 
@@ -56,7 +56,7 @@
     </td>
     <td width="25%" valign="top">
       <h3>🎒 Install or carry</h3>
-      A setup program that needs no administrator rights, or a single portable file.
+      A setup program of about 2 MB that needs no administrator rights, or a single portable file.
     </td>
   </tr>
 </table>
@@ -175,7 +175,8 @@ The exact rules are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md#cleanup).
 ## Download
 
 Get the files from the [latest release](https://github.com/SanX4/DriveScope/releases/latest). They
-need 64-bit Windows 10 or later.
+need 64-bit Windows 10 or later with the Microsoft Edge WebView2 runtime, which is part of Windows 11 and of
+updated Windows 10. If it is missing, the setup program downloads it from Microsoft.
 
 | File | What it is |
 |---|---|
@@ -203,23 +204,22 @@ need 64-bit Windows 10 or later.
 
 ## Under the hood
 
-- **Two scanners, one answer:** `native/drivescope-scan` is a Rust helper that only lists folders.
-  A JavaScript scanner stands in without it, and tests compare the two.
-- **A locked-down window:** the Electron interface is sandboxed, with a strict content security
-  policy and a small preload API.
+- **One small program:** a Rust scan engine that only lists folders (`native/drivescope-scan`), and a Tauri
+  window drawn by the WebView2 runtime that is already in Windows. Tests compare the engine with a second
+  scanner written independently in JavaScript.
+- **A locked-down window:** the interface has a strict content security policy and a short list of commands,
+  and every request is checked against the current scan.
 - **Plain JavaScript interface:** no framework, and the maps are drawn by the app itself.
-- **Tested:** about 200 unit tests, a check that drives the real app, and install and uninstall runs.
+- **Tested:** about 180 unit tests, a check that drives the real app, and install and uninstall runs.
 
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) describes how it works.
 
 ## Build from source
 
-You need Node.js and Git. For the fast scanner you also need the Rust toolchain and Visual Studio
-Build Tools (MSVC).
+You need Node.js, Git, the Rust toolchain and Visual Studio Build Tools (MSVC).
 
 ```powershell
 npm ci
-cargo build --release --locked --manifest-path native/drivescope-scan/Cargo.toml
 npm start
 ```
 
@@ -229,7 +229,7 @@ The installer and the portable file are built with:
 npm run build
 ```
 
-`npm test` and `npm run verify-ui` run the checks. See [CONTRIBUTING.md](CONTRIBUTING.md).
+`npm test`, `npm run test:rust` and `npm run verify-ui` run the checks. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Security
 
@@ -239,7 +239,7 @@ Please report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
 
 DriveScope is licensed under the [Apache License, Version 2.0](LICENSE).
 
-It is built with [Electron](https://www.electronjs.org) and [Rust](https://www.rust-lang.org). See
+It is built with [Tauri](https://tauri.app) and [Rust](https://www.rust-lang.org). See
 [ATTRIBUTION.md](ATTRIBUTION.md) and [NOTICE](NOTICE). What comes next is in
 [ROADMAP.md](ROADMAP.md), and release notes are in [CHANGELOG.md](CHANGELOG.md).
 

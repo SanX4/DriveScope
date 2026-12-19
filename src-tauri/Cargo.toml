@@ -1,0 +1,32 @@
+[package]
+name = "drivescope"
+version = "1.7.0"
+edition = "2021"
+description = "A focused, local Windows drive scanner"
+license = "Apache-2.0"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# Only what the window needs (the same choice as Rbittorrent): no asset compression, no devtools.
+tauri = { version = "2", default-features = false, features = ["wry", "common-controls-v6", "custom-protocol"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+drivescope-scan = { path = "../native/drivescope-scan" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+trash = "5"
+regex-lite = "0.1"
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_Security", "Win32_UI_Shell", "Win32_System_Com", "Win32_System_IO", "Win32_System_Threading", "Win32_UI_Controls", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_System_Diagnostics_Debug"] }
+
+[features]
+# Test hooks (scripted dialogs, a fixture drive, a simulated recycle). Never enabled in a shipped build.
+verify-hooks = ["tauri/devtools"]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

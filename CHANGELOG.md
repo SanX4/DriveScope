@@ -4,6 +4,20 @@ User-facing notes. Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-19
+
+Minor release: the same app in a much smaller package. Settings, exclusions and scan history are read as before.
+
+### Much smaller downloads
+
+- DriveScope now runs on Tauri and the WebView2 runtime that is part of Windows, instead of Electron. The setup program
+  is about 1.9 MB instead of 103 MB, and the portable file about 7 MB instead of 103 MB.
+- It looks and works as before. Settings, exclusions, scan history and the cleanup log are read from the same folder.
+- Setup removes an earlier DriveScope before installing. The new default folder is `%LOCALAPPDATA%\DriveScope`.
+- The sunburst or treemap choice starts again from the default once.
+- The separate compatibility scanner is gone: the scan engine is now built into the program.
+- On a PC without the WebView2 runtime, setup downloads it from Microsoft. The portable file needs it already present.
+
 ## [1.6.1] - 2026-12-13
 
 Patch release: a darker look and interface fixes. Settings, exclusions and scan history are read as before.
