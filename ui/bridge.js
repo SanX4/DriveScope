@@ -32,7 +32,7 @@ const ready = Promise.all([
 ]);
 
 async function recordScan(seq, root, data) {
-  const known = await find(root); if (!known) return;
+  const known = (await call('known_drives')).find(d => d.root === root); if (!known) return;
   try {if (!(await history.enabled())) return;} catch {return;}   // switched off in the scan settings (or unreadable): nothing is remembered
   // "Free then" should be free space at the end of this scan, so ask Windows again (the listing may be old), but not for long.
   let drive = known;
@@ -66,9 +66,11 @@ window.driveScope = {
   browseProgress: fn => {browseProgress.add(fn); return () => browseProgress.delete(fn);},
   start: async config => {
     await ready;
-    const result = await call('start', {config});
+    // Noted before asking: a small scan can finish before the call returns. A refused start changes nothing.
+    const before = {scanSeq, lastScan, scanRoot};
     scanSeq++; lastScan = null; scanRoot = config.root;
-    return result;
+    try {return await call('start', {config});}
+    catch (e) {({scanSeq, lastScan, scanRoot} = before); throw e;}
   },
   cancel: () => call('cancel'),
   pause: paused => call('pause', {paused: Boolean(paused)}),

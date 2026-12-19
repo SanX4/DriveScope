@@ -80,3 +80,10 @@ pub fn test_env(name: String, value: Option<String>) {
         None => std::env::remove_var(name),
     }
 }
+/// Sets the free space Windows "reports" for a fixture drive.
+#[tauri::command]
+pub fn test_set_free(state: State<'_, Arc<App>>, root: String, free: u64) {
+    for d in state.lock().drives.iter_mut().filter(|d| d.root == root) {
+        d.free = free;
+    }
+}
