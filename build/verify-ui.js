@@ -1,18 +1,63 @@
+'use strict';
+// The interface checks, run against the real app: a build with the `verify-hooks` feature (scripted dialogs, fixture
+// drives, a simulated recycle) is started with a debugging port on its WebView2 window and driven over that port.
+// Scans, the history and settings files, the cleanup journal and the file checks are all real.
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const assert = require('node:assert/strict');
-const delay = ms => new Promise(resolve => setTimeout(resolve,ms));
-async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLauncher}) {
+const {spawn, spawnSync} = require('node:child_process');
+const {connect, delay} = require('./cdp');
+const PORT = 9333;
+
+async function main() {
+  const root = path.resolve(__dirname, '..');
+  let exe = process.env.DRIVESCOPE_VERIFY_EXE;
+  if (!exe) {
+    const built = spawnSync('cargo', ['build', '--locked', '--features', 'verify-hooks'], {cwd: path.join(root, 'src-tauri'), stdio: 'inherit'});
+    if (built.status !== 0) throw new Error('The test build failed.');
+    exe = path.join(root, 'src-tauri/target/debug/drivescope.exe');
+  }
+  const data = await fs.mkdtemp(path.join(os.tmpdir(), 'drivescope-ui-verification-'));
+  const child = spawn(exe, [], {stdio: 'inherit', env: {...process.env, DRIVESCOPE_DATA_DIR: data, DRIVESCOPE_DEBUG_PORT: String(PORT)}});
+  const gone = new Promise(resolve => child.once('exit', resolve));
+  try {
+    const page = await connect(PORT);
+    try {await verifyUI(page, data);} finally {page.close();}
+  } finally {
+    child.kill(); await gone;
+    // WebView2's processes let go of the profile a moment after the app ends.
+    await fs.rm(data, {recursive: true, force: true, maxRetries: 20, retryDelay: 250}).catch(() => {});
+  }
+}
+
+async function verifyUI(page, dataDir) {
   // Review screenshots go to a temporary folder (override with DRIVESCOPE_UI_SHOTS), never next to the app.
   const shots = process.env.DRIVESCOPE_UI_SHOTS || path.join(os.tmpdir(), 'drivescope-ui-screenshots');
   await fs.mkdir(shots, {recursive: true});
+  const evaluate = page.evaluate;
+  const invoke = (command, args = {}) => evaluate(`window.__TAURI__.core.invoke(${JSON.stringify(command)},${JSON.stringify(args)})`);
+  // A window of `size` at `zoom`, as the layout sees it. Messages go over one socket, so order is kept without waiting.
+  let size = [1280, 960], zoom = 1;
+  const applySize = () => page.send('Emulation.setDeviceMetricsOverride', {width: Math.round((size[0] - 16) / zoom), height: Math.round((size[1] - 39) / zoom), deviceScaleFactor: zoom, mobile: false});
+  const win = {
+    setSize: (w, h) => {size = [w, h]; applySize();},
+    webContents: {
+      setZoomFactor: z => {zoom = z; applySize();},
+      capturePage: async () => {const png = await page.screenshot(); return {toPNG: () => png};},
+      debugger: {isAttached: () => true, attach() {}, detach() {}, sendCommand: (method, params) => page.send(method, params)}
+    }
+  };
+  // What the next dialogs answer and how the recycle behaves; replacing the script also clears what was recorded.
+  const script = next => invoke('test_script', {script: next});
+  const seen = () => invoke('test_seen');
+  const addTestDrive = (root, apps = []) => invoke('test_add_drive', {root, apps});
+  const setFree = (root, free) => invoke('test_set_free', {root, free});
   // The checks assume animations are on. Windows Server and remote sessions (such as CI runners) turn "Show
   // animations" off, which makes Chromium report reduced motion and snap every spring. Pin the preference so
   // the result does not depend on the machine; the reduced-motion checks below switch it explicitly.
-  if (!win.webContents.debugger.isAttached()) win.webContents.debugger.attach('1.3');
-  await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'no-preference'}]});
-  const evaluate = script => win.webContents.executeJavaScript(script);
+  applySize();
+  await page.send('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'no-preference'}]});
   const settle = async () => {await evaluate('driveMotion.finish();document.getAnimations().filter(a=>Number.isFinite(a.effect.getComputedTiming().endTime)).forEach(a=>a.finish());'); await delay(350);};
   for (let i = 0; i < 100; i++) {if (await evaluate('state.drives.length > 0')) break; await delay(250);}
   assert.ok(await evaluate('state.drives.length > 0'), 'Real drive discovery');
@@ -29,7 +74,7 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLaun
     for (const [name,bytes] of [['Downloads/holiday-film.mp4',224*1024**2],['Downloads/photo-library.zip',217*1024**2],['Documents/project-notes.txt',212*1024**2]]) {
       const p = path.join(root,name); await fs.mkdir(path.dirname(p),{recursive:true}); const file = await fs.open(p,'w'); await file.truncate(bytes); await file.close();
     }
-    addTestDrive(root, [{name:'Sample media application',path:path.join(root,'Downloads'),size:900*1024**2,sizeSource:'Estimated',publisher:'Test publisher',version:'1.0',kind:'Desktop app'}, {name:'Sample graphics driver',path:path.join(root,'Downloads'),size:1000*1024**2,sizeSource:'Estimated',kind:'Driver package',isDriver:true,itemType:'driver'}]);
+    await addTestDrive(root, [{name:'Sample media application',path:path.join(root,'Downloads'),size:900*1024**2,sizeSource:'Estimated',publisher:'Test publisher',version:'1.0',kind:'Desktop app'}, {name:'Sample graphics driver',path:path.join(root,'Downloads'),size:1000*1024**2,sizeSource:'Estimated',kind:'Driver package',isDriver:true,itemType:'driver'}]);
     await evaluate('state.running=true;state.stats=null;');
     const config = JSON.stringify({root, mode:'full'});
     const startResults = await evaluate(`Promise.all([window.driveScope.start(${config}).then(()=>true),window.driveScope.start(${config}).then(()=>false,()=>true)])`);
@@ -57,7 +102,7 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLaun
     assert.equal(await evaluate('state.folderResults[0].size'),441*1024**2);
     // Reproduce the reported non-file sorting failure using actual keyboard input.
     await evaluate('document.getElementById("sort").value="size";document.getElementById("sort").focus();');
-    win.webContents.sendInputEvent({type:'keyDown',keyCode:'Down'});win.webContents.sendInputEvent({type:'keyUp',keyCode:'Down'});await delay(100);
+    await page.key('Down');await delay(100);
     assert.equal(await evaluate('document.getElementById("sort").value'),'size-smallest','Sort remains selectable in Folders');
     assert.equal(await evaluate('filtered()[0].name'),'Documents','Folder ordering follows the selected sort');
     await evaluate('renderFiles();');assert.equal(await evaluate('document.getElementById("sort").value'),'size-smallest','Rendering preserves the sort choice');
@@ -134,12 +179,13 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLaun
     await evaluate('document.querySelector("#files input").click();');
     assert.equal(await evaluate('document.documentElement.scrollWidth <= window.innerWidth'),true,'Narrow selection bar fits');
     await fs.writeFile(path.join(shots,'DriveScope-narrow.png'),(await win.webContents.capturePage()).toPNG());
-    win.webContents.sendInputEvent({type:'keyDown',keyCode:'=',modifiers:['control']});
-    await delay(100);
-    assert.ok(win.webContents.getZoomFactor()>1,'Keyboard shortcut increases interface scale');
-    win.webContents.sendInputEvent({type:'keyDown',keyCode:'0',modifiers:['control']});
-    await delay(100);
-    assert.equal(win.webContents.getZoomFactor(),1,'Keyboard shortcut resets interface scale');
+    // The real zoom shortcuts, without the emulated size so the window's own zoom shows in the pixel ratio.
+    await page.send('Emulation.clearDeviceMetricsOverride');
+    const ratio = await evaluate('devicePixelRatio');
+    await page.key('=', {ctrl: true}); await delay(300);
+    assert.ok(await evaluate('devicePixelRatio') > ratio, 'Keyboard shortcut increases interface scale');
+    await page.key('0', {ctrl: true}); await delay(300);
+    assert.equal(await evaluate('devicePixelRatio'), ratio, 'Keyboard shortcut resets interface scale');
     win.webContents.setZoomFactor(2);
     await delay(400);
     for (const viewMode of ['files','folders','applications','drivers']) {
@@ -157,21 +203,20 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLaun
     const skippedFile=await fs.open(path.join(keep,'kept.bin'),'w');await skippedFile.truncate(15*1024**2);await skippedFile.close();
     await fs.utimes(path.join(downloads,'holiday-film.mp4'),new Date('2024-01-01'),new Date('2024-01-01'));
     await fs.symlink(path.join(root,'Documents'),path.join(downloads,'linked'),'junction');
-    addTestDrive(root,[{name:'Media editor',path:downloads,size:999,sizeSource:'Estimated',kind:'Desktop app'},{name:'Media tools',path:downloads,size:888,sizeSource:'Estimated',kind:'Desktop app'},{name:'Removed game',path:path.join(downloads,'Removed game'),size:700*1024**2,sizeSource:'Estimated',kind:'Desktop app'},{name:'Sample graphics driver',path:downloads,size:555,sizeSource:'Estimated',kind:'Driver package',isDriver:true,itemType:'driver'},{name:'Sample audio driver',path:nested,size:444,sizeSource:'Estimated',kind:'Driver package',isDriver:true,itemType:'driver'}]);
+    await addTestDrive(root,[{name:'Media editor',path:downloads,size:999,sizeSource:'Estimated',kind:'Desktop app'},{name:'Media tools',path:downloads,size:888,sizeSource:'Estimated',kind:'Desktop app'},{name:'Removed game',path:path.join(downloads,'Removed game'),size:700*1024**2,sizeSource:'Estimated',kind:'Desktop app'},{name:'Sample graphics driver',path:downloads,size:555,sizeSource:'Estimated',kind:'Driver package',isDriver:true,itemType:'driver'},{name:'Sample audio driver',path:nested,size:444,sizeSource:'Estimated',kind:'Driver package',isDriver:true,itemType:'driver'}]);
     await evaluate(`choose({root:${JSON.stringify(root)},label:'Test drive',free:1024**3,total:2*1024**3});`);
     await waitFor('!state.operating');
-    const originalOpen=dialog.showOpenDialog,originalSave=dialog.showSaveDialog;
-    try {
-      dialog.showOpenDialog=async()=>({canceled:false,filePaths:[keep]});
+    {
+      await script({folders:[keep]});
       await evaluate('document.getElementById("add-exclusion").click();');
       await waitFor('!state.operating && state.exclusions.length===1');
-      const saved=JSON.parse(await fs.readFile(path.join(app.getPath('userData'),'scan-settings.json'),'utf8'));
+      const saved=JSON.parse(await fs.readFile(path.join(dataDir,'scan-settings.json'),'utf8'));
       assert.deepEqual(saved[root].exclusions,[keep],'Exclusions persisted locally');
       assert.deepEqual(await evaluate(`window.driveScope.settings(${JSON.stringify(root)}).then(d=>d.exclusions)`),[keep]);
-      dialog.showOpenDialog=async()=>({canceled:true,filePaths:[]});
+      await script({folders:[null]});
       await evaluate('document.getElementById("choose-folder").click();');await waitFor('!state.operating');
       assert.equal(await evaluate('state.scope'),null,'Cancelled picker preserves scan scope');
-      dialog.showOpenDialog=async()=>({canceled:false,filePaths:[downloads]});
+      await script({folders:[downloads]});
       await evaluate('document.getElementById("choose-folder").click();');await waitFor('!state.operating');
       assert.equal(await evaluate('state.scope'),downloads);
       assert.ok(await evaluate(`window.driveScope.start({root:${JSON.stringify(root)},scope:${JSON.stringify(path.dirname(root))},mode:'full'}).then(()=>false,()=>true)`),'Out-of-scope scan rejected');
@@ -187,14 +232,14 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLaun
       assert.equal(await evaluate('filtered()[0].name'),'holiday-film.mp4');
       await evaluate('document.getElementById("age").value="0";document.getElementById("sort").value="modified-oldest";document.getElementById("sort").dispatchEvent(new Event("change"));');
       assert.equal(await evaluate('filtered()[0].name'),'holiday-film.mp4');
-      const csvPath=path.join(root,'selected-report.csv');dialog.showSaveDialog=async()=>({canceled:false,filePath:csvPath});
+      const csvPath=path.join(root,'selected-report.csv');await script({saves:[csvPath]});
       await evaluate('document.querySelector("#files input").click();document.getElementById("export").click();');
       await waitFor('!state.operating');
       const csv=await fs.readFile(csvPath,'utf8');assert.ok(csv.includes('holiday-film.mp4'));assert.ok(!csv.includes('photo-library.zip'));assert.ok(csv.includes(downloads));assert.ok(csv.includes(keep));assert.ok(csv.includes('2024-01-01T00:00:00.000Z'));assert.ok(csv.includes('2000'));
       assert.ok(await evaluate('window.driveScope.export({view:"files",paths:["invalid"]}).then(()=>false,()=>true)'),'Export rejects fabricated rows');
-      dialog.showSaveDialog=async()=>({canceled:true});await evaluate('document.getElementById("export").click();');await waitFor('!state.operating');
+      await script({saves:[null]});await evaluate('document.getElementById("export").click();');await waitFor('!state.operating');
       assert.equal(await evaluate('state.selected.size'),1,'Cancelled export preserves selection');
-      const appsPath=path.join(root,'apps-report.csv');dialog.showSaveDialog=async()=>({canceled:false,filePath:appsPath});
+      const appsPath=path.join(root,'apps-report.csv');await script({saves:[appsPath]});
       await evaluate('view("applications");document.getElementById("export").click();');await waitFor('!state.operating');
       const appsCSV=await fs.readFile(appsPath,'utf8');assert.ok(appsCSV.includes('Media editor') && appsCSV.includes('Media tools'),'Apps sharing one folder remain separate report rows');
       assert.ok(appsCSV.includes('Estimated · folder not found'),'The report says which entries have no folder');
@@ -217,7 +262,7 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLaun
       await evaluate('view("applications");document.getElementById("sort").value="name-desc";document.getElementById("sort").dispatchEvent(new Event("change"));');
       await evaluate('view("drivers");document.getElementById("sort").value="name-asc";document.getElementById("sort").dispatchEvent(new Event("change"));');
       assert.equal(await evaluate('filtered()[0].name'),'Sample audio driver','Driver sorting is selectable');assert.equal(await evaluate('state.applications.length'),3,'Driver entries are excluded from Applications');assert.equal(await evaluate('state.drivers.length'),2);
-      const driversPath=path.join(root,'drivers-report.csv');dialog.showSaveDialog=async()=>({canceled:false,filePath:driversPath});
+      const driversPath=path.join(root,'drivers-report.csv');await script({saves:[driversPath]});
       await evaluate('document.getElementById("export").click();');await waitFor('!state.operating');
       const driversCSV=await fs.readFile(driversPath,'utf8');assert.ok(driversCSV.includes('Sample audio driver') && driversCSV.includes('"driver"'));assert.ok(!driversCSV.includes('Media editor'),'Driver report is separate');
       // With the scan's folder tree the scan folder opens at once; the exact review of every file is one more click.
@@ -246,7 +291,7 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLaun
       assert.equal(await evaluate('document.querySelector("#files input").disabled'),false,'Drill-down files can be selected');
       assert.equal(await evaluate('state.trail.length'),2);
       await evaluate('document.getElementById("dismiss-notice").click();');await settle();await fs.writeFile(path.join(shots,'DriveScope-drilldown.png'),(await win.webContents.capturePage()).toPNG());
-      const contentsPath=path.join(root,'contents-report.csv');dialog.showSaveDialog=async()=>({canceled:false,filePath:contentsPath});
+      const contentsPath=path.join(root,'contents-report.csv');await script({saves:[contentsPath]});
       await evaluate('document.getElementById("export").click();');await waitFor('!state.operating');
       assert.ok((await fs.readFile(contentsPath,'utf8')).includes('small-notes.txt'),'Contents export uses actual child rows');
       await evaluate('document.querySelectorAll("#breadcrumbs button")[1].click();');await waitFor(`!state.browsing && state.detail?.scope===${JSON.stringify(downloads)}`);
@@ -263,8 +308,8 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLaun
       assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth'),'New controls fit 200% zoom');
       win.webContents.setZoomFactor(1);
       await evaluate('leaveFolder();document.querySelector("#exclusion-list button").click();');await waitFor('!state.operating && state.exclusions.length===0');
-      assert.deepEqual(JSON.parse(await fs.readFile(path.join(app.getPath('userData'),'scan-settings.json'),'utf8'))[root].exclusions,[],'Exclusions can be removed');
-    } finally {dialog.showOpenDialog=originalOpen;dialog.showSaveDialog=originalSave;}
+      assert.deepEqual(JSON.parse(await fs.readFile(path.join(dataDir,'scan-settings.json'),'utf8'))[root].exclusions,[],'Exclusions can be removed');
+    }
     // Folder tree and map. A purpose-built tree outside %TEMP% (AppData is protected, which would disable rows): 24 MiB Big,
     // 24 MiB Media (Films 12, Music 9, 3 of its own), 15 MiB Games (pak 14, 1 of its own), 6 MiB Docs (a 10-byte subfolder).
     const mapRoot=await fs.mkdtemp(path.join(os.homedir(),'DriveScope-map-'));
@@ -273,7 +318,7 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLaun
       for(const [name,bytes] of [['Big/video.bin',24*MiB],['Media/Films/film.bin',12*MiB],['Media/Music/song.bin',9*MiB],['Media/cover.bin',3*MiB],['Games/pak/a.bin',14*MiB],['Games/readme.bin',MiB],['Docs/report.bin',6*MiB],['Docs/tiny/note.txt',10]]) {
         const p=path.join(mapRoot,name);await fs.mkdir(path.dirname(p),{recursive:true});const fd=await fs.open(p,'w');await fd.truncate(bytes);await fd.close();
       }
-      addTestDrive(mapRoot,[]);
+      await addTestDrive(mapRoot,[]);
       win.setSize(1280,1000);await settle();
       // Count folder scans: the tree must open folders without one. explore() is the only caller of browse.
       await evaluate('window.__explores=0;if(!window.__wrapped){const original=explore;window.explore=(...a)=>{window.__explores++;return original(...a);};window.__wrapped=true;}');
@@ -452,12 +497,12 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLaun
     // figures as text, tooltips and accessible names.
     const historyRoot=await fs.mkdtemp(path.join(os.homedir(),'DriveScope-history-'));
     try {
-      const MiB=1024**2,historyFile=path.join(app.getPath('userData'),'scan-history.json');
+      const MiB=1024**2,historyFile=path.join(dataDir,'scan-history.json');
       await fs.rm(historyFile,{force:true});   // the verification profile persists between runs: start from the default (remembering on, nothing stored)
       const put=async(name,bytes)=>{const p=path.join(historyRoot,name);await fs.mkdir(path.dirname(p),{recursive:true});const fd=await fs.open(p,'w');await fd.truncate(bytes);await fd.close();};
       await put('Media/film.bin',20*MiB);await put('Games/pak.bin',30*MiB);await put('Docs/report.bin',12*MiB);
-      const testDrive=addTestDrive(historyRoot,[]);
-      testDrive.free=960*MiB;   // Windows' figures for the fixture drive (1 GiB): 64 MiB used
+      await addTestDrive(historyRoot,[]);
+      await setFree(historyRoot,960*MiB);   // Windows' figures for the fixture drive (1 GiB): 64 MiB used
       win.setSize(1280,1000);await settle();
       await evaluate(`state.detail=null;state.trail=[];view("files");choose({root:${JSON.stringify(historyRoot)},label:'Test drive',free:1024**3,total:2*1024**3});`);await waitFor('!state.operating');
       assert.equal(await evaluate('state.scope'),null,'A new drive starts with no scan folder');
@@ -479,7 +524,7 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLaun
       assert.deepEqual(await capWidths(),['6.25%','0%','0%'],'The drive bar is the used share of the drive');
       // Media grows by 15 MiB, Games shrinks by 20, Fresh appears (25), Docs stays: 62 MiB becomes 82. Windows reports 20 MiB more used.
       await put('Media/more.bin',15*MiB);await fs.truncate(path.join(historyRoot,'Games','pak.bin'),10*MiB);await put('Fresh/new.bin',25*MiB);
-      testDrive.free=940*MiB;
+      await setFree(historyRoot,940*MiB);
       await scanAgain();await seen();
       assert.match(await evaluate('document.getElementById("since-headline").textContent'),/^\+20\.0 MB since /,'The headline is the growth of the used space, with the time of the last scan');
       assert.equal(await evaluate('document.getElementById("since-headline").className'),'up','Growth is red');
@@ -518,7 +563,7 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLaun
       win.setSize(1280,1000);await settle();
       // Freed space is green and its own share, and the bar starts from the old fill.
       await fs.rm(path.join(historyRoot,'Fresh'),{recursive:true,force:true});await fs.rm(path.join(historyRoot,'Media','more.bin'));
-      testDrive.free=1000*MiB;
+      await setFree(historyRoot,1000*MiB);
       await scanAgain();await seen();
       assert.match(await evaluate('document.getElementById("since-headline").textContent'),/^−60\.0 MB since /);
       assert.equal(await evaluate('document.getElementById("since-headline").className'),'down','Freed space is green');
@@ -603,37 +648,33 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLaun
       await scanAgain();
       assert.equal(await evaluate('document.getElementById("since-headline").textContent'),'First Full scan on record','After clearing, the next scan starts a new history');
       assert.equal((await texts('#past li')).length,1);
-    } finally {await fs.rm(historyRoot,{recursive:true,force:true});await fs.rm(path.join(app.getPath('userData'),'scan-history.json'),{force:true});}
+    } finally {await fs.rm(historyRoot,{recursive:true,force:true});await fs.rm(path.join(dataDir,'scan-history.json'),{force:true});}
     // Main-process cleanup checks run on disposable files outside protected AppData.
     const cleanupRoot=await fs.mkdtemp(path.join(os.homedir(),'DriveScope-verification-'));
-    const messageBox=dialog.showMessageBox,trashItem=shell.trashItem,saveDialog=dialog.showSaveDialog;
-    let recycleCalls=0;
     try {
       const cleanupFile=path.join(cleanupRoot,'example.bin');const fd=await fs.open(cleanupFile,'wx');await fd.truncate(212*1024**2);await fd.close();
-      addTestDrive(cleanupRoot,[]);
+      await addTestDrive(cleanupRoot,[]);
       await evaluate(`state.running=true;state.stats=null;window.driveScope.start({root:${JSON.stringify(cleanupRoot)},mode:'full'});`);await waitFor('state.stats?.done===true && !state.running');
       const chosen=JSON.stringify([cleanupFile]);
-      shell.trashItem=async()=>{recycleCalls++;throw new Error('Simulated recycle failure');};
-      dialog.showMessageBox=async()=>({response:0});
-      const cancelled=await evaluate(`window.driveScope.trash(${chosen})`);assert.equal(cancelled.cancelled,true);assert.equal(recycleCalls,0);assert.ok((await fs.stat(cleanupFile)).isFile());
+      await script({confirms:[false],recycle:'delete'});   // any recycle would be recorded (and would delete the file)
+      const cancelled=await evaluate(`window.driveScope.trash(${chosen})`);assert.equal(cancelled.cancelled,true);assert.equal((await seen()).recycled.length,0);assert.ok((await fs.stat(cleanupFile)).isFile());
       assert.ok(await evaluate('window.driveScope.trash(["not-from-the-scan"]).then(()=>false,()=>true)'),'Unscanned cleanup paths rejected');
-      await fs.appendFile(cleanupFile,'changed after scan');dialog.showMessageBox=async()=>({response:1});
-      const changed=await evaluate(`window.driveScope.trash(${chosen})`);assert.equal(changed.removed.length,0);assert.ok(changed.failed[0].error.includes('changed'));assert.equal(recycleCalls,0,'Changed files never reach Recycle Bin API');
+      await fs.appendFile(cleanupFile,'changed after scan');await script({confirms:[true],recycle:'delete'});
+      const changed=await evaluate(`window.driveScope.trash(${chosen})`);assert.equal(changed.removed.length,0);assert.ok(changed.failed[0].error.includes('changed'));assert.equal((await seen()).recycled.length,0,'Changed files never reach Recycle Bin API');
       // Existing report must survive even after the native chooser returns its path.
-      const report=path.join(cleanupRoot,'existing.csv');await fs.writeFile(report,'Original report');dialog.showSaveDialog=async()=>({canceled:false,filePath:report});
+      const report=path.join(cleanupRoot,'existing.csv');await fs.writeFile(report,'Original report');await script({saves:[report]});
       assert.ok(await evaluate(`window.driveScope.export({view:'files',paths:${chosen}}).then(()=>false,e=>e.message.includes('already exists'))`));
       assert.equal(await fs.readFile(report,'utf8'),'Original report');
-    } finally {dialog.showMessageBox=messageBox;shell.trashItem=trashItem;dialog.showSaveDialog=saveDialog;await fs.rm(cleanupRoot,{recursive:true,force:true});}
+    } finally {await fs.rm(cleanupRoot,{recursive:true,force:true});}
     // Row-level protection, the confirmation text and the result card, driven through the real interface. Only the native
     // confirmation dialog and shell.trashItem are simulated (the "recycle" deletes the file so the scan state stays honest).
     const cardRoot=await fs.mkdtemp(path.join(os.homedir(),'DriveScope-verification-'));
-    const journalFile=path.join(app.getPath('userData'),'cleanup-journal.jsonl');
-    const oneDrive=process.env.OneDrive;
+    const journalFile=path.join(dataDir,'cleanup-journal.jsonl');
     try {
       const big=async(...parts)=>{const p=path.join(cardRoot,...parts);await fs.mkdir(path.dirname(p),{recursive:true});const fd=await fs.open(p,'wx');await fd.truncate(212*1024**2);await fd.close();return p;};
       const plain=await big('Videos','plain.bin'),synced=await big('Synced','synced.bin'),aborted=await big('Videos','aborted.bin'),linked=await big('Videos','linked.bin'),repo=await big('code','.git','objects','pack.pack');
       await fs.link(linked,path.join(cardRoot,'Videos','linked-twin.bin'));
-      addTestDrive(cardRoot,[]);
+      await addTestDrive(cardRoot,[]);
       await evaluate(`view('files');state.running=true;state.stats=null;window.driveScope.start({root:${JSON.stringify(cardRoot)},mode:'full'});`);await waitFor('state.stats?.done===true && !state.running');
       const rows=await evaluate(`[...document.querySelectorAll('#files tr')].map(tr=>({name:tr.querySelector('.file-link').textContent,disabled:tr.querySelector('input').disabled,title:tr.querySelector('input').title,flags:[...tr.querySelectorAll('.link-flag,.cloud-flag')].map(f=>f.textContent)}))`);
       const row=name=>rows.find(r=>r.name===name);
@@ -647,12 +688,11 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLaun
       await evaluate('document.getElementById("select-page").click();');assert.equal(await evaluate('state.selected.size'),0);
       // Move one ordinary file: the dialog shows its total size, and the card shows the result and where the log is.
       const pick=p=>evaluate(`document.querySelectorAll('#files tr').forEach(tr=>{const i=tr.querySelector('input');if(!i.disabled&&tr.querySelector('.file-path').textContent===${JSON.stringify(p)}&&!i.checked) i.click();});`);
-      let dialogOptions=null;const recycled=[];
-      dialog.showMessageBox=async(...args)=>{dialogOptions=args.at(-1);return {response:1};};
-      shell.trashItem=async p=>{recycled.push(p);await fs.rm(p);};
-      await fs.rm(journalFile,{force:true});delete process.env.OneDrive;
+      const lastDialog=async()=>(await seen()).confirms.at(-1);
+      await script({confirms:[true],recycle:'delete'});
+      await fs.rm(journalFile,{force:true});await invoke('test_env',{name:'OneDrive',value:null});
       await pick(plain);await evaluate('document.getElementById("trash").click();');await waitFor('!state.cleaning && !document.getElementById("cleanup-result").hidden');
-      assert.deepEqual(recycled,[plain]);assert.match(dialogOptions.detail,/Total size: 212\.0 MB/);assert.ok(!/OneDrive/.test(dialogOptions.detail),'No OneDrive line for an ordinary folder');
+      assert.deepEqual((await seen()).recycled,[plain]);let asked=await lastDialog();assert.match(asked.detail,/Total size: 212\.0 MB/);assert.ok(!/OneDrive/.test(asked.detail),'No OneDrive line for an ordinary folder');
       assert.equal(await evaluate('document.getElementById("cleanup-result-title").textContent'),'Moved 1 file to the Recycle Bin');
       const labels=await evaluate('[...document.querySelectorAll("#cleanup-figures dt")].map(d=>d.textContent)');
       assert.ok(labels.includes('Size moved') && labels.some(l=>l.startsWith('Free space on ')),'Free space before and after are shown');
@@ -663,12 +703,12 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLaun
       assert.equal(lines[1].result,'moved');assert.equal(lines[1].path,plain);assert.ok(lines.every(l=>!Number.isNaN(Date.parse(l.at))));
       assert.ok(!(await evaluate('state.results.some(f=>f.path===' + JSON.stringify(plain) + ')')),'The moved file leaves the list');
       // A file in a OneDrive folder: the dialog warns that online copies go too.
-      process.env.OneDrive=path.join(cardRoot,'Synced');
+      await invoke('test_env',{name:'OneDrive',value:path.join(cardRoot,'Synced')});await script({confirms:[true],recycle:'delete'});
       await pick(synced);await evaluate('document.getElementById("trash").click();');await waitFor('!state.cleaning');
-      assert.match(dialogOptions.detail,/is in OneDrive: moving it to the Recycle Bin also removes it from OneDrive online/);
-      delete process.env.OneDrive;
+      asked=await lastDialog();assert.match(asked.detail,/is in OneDrive: moving it to the Recycle Bin also removes it from OneDrive online/);
+      await invoke('test_env',{name:'OneDrive',value:null});
       // Windows refusing to recycle: the card says so, in plain words, and that the file was left alone.
-      shell.trashItem=async()=>{throw new Error('Operation was aborted');};
+      await script({confirms:[true],recycle:'fail'});
       await pick(aborted);await evaluate('document.getElementById("trash").click();');await waitFor('!state.cleaning');
       assert.equal(await evaluate('document.getElementById("cleanup-result-title").textContent'),'Nothing was moved');
       const failure=await evaluate('document.querySelector("#cleanup-figures dd.warn").textContent');assert.match(failure,/would not move this file to the Recycle Bin/);assert.match(failure,/left where it is/);
@@ -682,18 +722,20 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLaun
       win.setSize(780,760);await settle();assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth'),'The result card fits narrow windows');
       await evaluate('document.getElementById("dismiss-result").click();');assert.equal(await evaluate('document.getElementById("cleanup-result").hidden'),true);
       assert.ok((await fs.stat(repo)).isFile() && (await fs.stat(linked)).isFile(),'Protected and hardlinked files were never touched');
-    } finally {dialog.showMessageBox=messageBox;shell.trashItem=trashItem;if(oneDrive===undefined) delete process.env.OneDrive;else process.env.OneDrive=oneDrive;await fs.rm(cardRoot,{recursive:true,force:true});}
+    } finally {await fs.rm(cardRoot,{recursive:true,force:true});}
     // Space Explainer. A purpose-built tree: node_modules (3 MiB, with a nested 2 MiB node_modules inside that must not count
     // again), an npm cache under a profile-shaped AppData\Local, a Rust target next to its Cargo.toml, and a "target" with no
     // Cargo.toml that must not be called Rust build output. Copying and opening Windows pages are simulated.
     const explainRoot=await fs.mkdtemp(path.join(os.homedir(),'DriveScope-explain-'));
-    const copied=[],launched=[];setCopy(text=>copied.push(text));setLauncher(tool=>{launched.push(tool);});
+    await script({});
+    await evaluate('window.__copied=[];navigator.clipboard.writeText=async text=>{window.__copied.push(text);};');
+    const copied=()=>evaluate('window.__copied');
     try {
       const MiB=1024**2;
       for(const [name,bytes] of [['proj/node_modules/a.bin',3*MiB],['proj/node_modules/pkg/node_modules/b.bin',2*MiB],['proj/src/app.bin',2*MiB],['AppData/Local/npm-cache/c.bin',2*MiB],['rust/Cargo.toml',10],['rust/target/out.bin',2*MiB],['shop/target/x.bin',2*MiB]]) {
         const p=path.join(explainRoot,name);await fs.mkdir(path.dirname(p),{recursive:true});const fd=await fs.open(p,'w');await fd.truncate(bytes);await fd.close();
       }
-      addTestDrive(explainRoot,[]);
+      await addTestDrive(explainRoot,[]);
       win.setSize(1280,1000);await settle();
       await evaluate('state.detail=null;state.trail=[];state.explainOpen.clear();view("files");');
       await evaluate(`state.running=true;state.stats=null;state.explained=null;state.explainTags=null;window.driveScope.start({root:${JSON.stringify(explainRoot)},mode:'full'});`);await waitFor('state.stats?.done===true && !state.running');
@@ -715,7 +757,7 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLaun
       assert.equal(await evaluate('document.querySelector("#explained-list [data-id=npm-cache] code").textContent'),'npm cache clean --force');
       await evaluate('document.querySelector("#explained-list [data-id=npm-cache] .command button").click();');
       await waitFor('document.querySelector("#explained-list [data-id=npm-cache] .command button").textContent==="Copied"');
-      assert.deepEqual(copied,['npm cache clean --force']);
+      assert.deepEqual(await copied(),['npm cache clean --force']);
       assert.equal(await evaluate('document.querySelector("#explained-list [data-id=npm-cache] .finding-where button").title'),path.join(explainRoot,'AppData','Local','npm-cache'),'One place is a single button');
       // The open entry stays open when the view redraws.
       await evaluate('renderFiles();');assert.equal(await evaluate('document.querySelector("#explained-list [data-id=npm-cache]").open'),true);
@@ -725,8 +767,8 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLaun
       assert.ok(await evaluate('window.driveScope.openTool("toString").then(()=>false,()=>true)'),'Only listed pages open');
       assert.ok(await evaluate('window.driveScope.openTool("https://example.com").then(()=>false,()=>true)'),'No URL from the interface opens');
       assert.equal(await evaluate('window.driveScope.openTool("disk-cleanup")'),true);
-      assert.deepEqual(launched,[{label:'Open Disk Cleanup',exe:'cleanmgr.exe'}]);
-      assert.deepEqual(copied,['npm cache clean --force'],'Refused requests copied nothing');
+      assert.deepEqual((await seen()).launched,['run cleanmgr.exe']);
+      assert.deepEqual(await copied(),['npm cache clean --force'],'Refused requests copied nothing');
       await settle();await fs.writeFile(path.join(shots,'DriveScope-explained.png'),(await win.webContents.capturePage()).toPNG());
       // The Folders tab tags the same places, and the tag opens their entry.
       await evaluate('view("folders");');await evaluate(`openNode(driveTree.lookup(state.tree,${JSON.stringify(path.join(explainRoot,'proj'))}));`);
@@ -747,4 +789,4 @@ async function verifyUI(win, app, {addTestDrive, dialog, shell, setCopy, setLaun
     console.log('UI verification passed: scan and browse workflows, filters, exports, accessibility, layouts, cancelled/denied cleanup, changed-file rejection, protected and hardlinked rows, cleanup result card and journal, folder tree drill-down and the treemap and sunburst maps, the Explained tab with simulated copy and Windows pages, scan history and comparison, and exclusive report creation. Native dialogs and recycle calls are simulated; scan traversal and file preservation checks are real.');
   } finally {await fs.rm(root,{recursive:true,force:true});}
 }
-module.exports = {verifyUI};
+main().catch(e => {console.error(e); process.exitCode = 1;});

@@ -1,5 +1,7 @@
 //! Everything that talks to the person or to Windows' shell: dialogs, the Recycle Bin, Explorer. One place, so the
 //! test build (feature `verify-hooks`) can answer scripted instead, and the shipped build has no such door.
+// The test build answers dialogs from its script, which leaves parts of this file unused there.
+#![cfg_attr(feature = "verify-hooks", allow(dead_code, unused_variables, unused_imports))]
 use std::os::windows::process::CommandExt;
 use std::process::Command;
 use tauri::{AppHandle, Manager};

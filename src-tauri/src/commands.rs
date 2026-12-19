@@ -456,6 +456,7 @@ pub fn set_zoom(window: WebviewWindow, factor: f64) -> R<()> {
     window.set_zoom(factor).map_err(|e| e.to_string())
 }
 
+#[cfg(not(feature = "verify-hooks"))]
 pub fn focus_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
