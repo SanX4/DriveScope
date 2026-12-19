@@ -47,31 +47,34 @@ pub fn save_file(app: &AppHandle, title: &str, name: &str) -> Option<String> {
 /// The cleanup confirmation. Cancel is the default button; closing the box or any failure counts as Cancel.
 pub fn confirm_move(app: &AppHandle, title: &str, instruction: &str, detail: &str) -> bool {
     #[cfg(feature = "verify-hooks")]
-    return hooks::confirm(title, instruction, detail);
-    #[cfg(not(feature = "verify-hooks"))]
-    {
-        use crate::winfs::wide;
-        use windows_sys::Win32::UI::Controls::*;
-        const CANCEL: i32 = 100;
-        const MOVE: i32 = 101;
-        let (t, i, d) = (wide(title), wide(instruction), wide(detail));
-        let (cancel, mv) = (wide("Cancel"), wide("Move to Recycle Bin"));
-        let buttons = [TASKDIALOG_BUTTON { nButtonID: CANCEL, pszButtonText: cancel.as_ptr() }, TASKDIALOG_BUTTON { nButtonID: MOVE, pszButtonText: mv.as_ptr() }];
-        let mut config: TASKDIALOGCONFIG = unsafe { std::mem::zeroed() };
-        config.cbSize = std::mem::size_of::<TASKDIALOGCONFIG>() as u32;
-        config.hwndParent = main_hwnd(app);
-        config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT;
-        config.pszWindowTitle = t.as_ptr();
-        config.Anonymous1.pszMainIcon = 0xFFFFusize as *const u16; // TD_WARNING_ICON
-        config.pszMainInstruction = i.as_ptr();
-        config.pszContent = d.as_ptr();
-        config.cButtons = 2;
-        config.pButtons = buttons.as_ptr();
-        config.nDefaultButton = CANCEL;
-        let mut pressed = 0i32;
-        let hr = unsafe { TaskDialogIndirect(&config, &mut pressed, std::ptr::null_mut(), std::ptr::null_mut()) };
-        hr == 0 && pressed == MOVE
+    if !hooks::real_confirm() {
+        return hooks::confirm(title, instruction, detail);
     }
+    system_confirm(app, title, instruction, detail)
+}
+
+fn system_confirm(app: &AppHandle, title: &str, instruction: &str, detail: &str) -> bool {
+    use crate::winfs::wide;
+    use windows_sys::Win32::UI::Controls::*;
+    const CANCEL: i32 = 100;
+    const MOVE: i32 = 101;
+    let (t, i, d) = (wide(title), wide(instruction), wide(detail));
+    let (cancel, mv) = (wide("Cancel"), wide("Move to Recycle Bin"));
+    let buttons = [TASKDIALOG_BUTTON { nButtonID: CANCEL, pszButtonText: cancel.as_ptr() }, TASKDIALOG_BUTTON { nButtonID: MOVE, pszButtonText: mv.as_ptr() }];
+    let mut config: TASKDIALOGCONFIG = unsafe { std::mem::zeroed() };
+    config.cbSize = std::mem::size_of::<TASKDIALOGCONFIG>() as u32;
+    config.hwndParent = main_hwnd(app);
+    config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT;
+    config.pszWindowTitle = t.as_ptr();
+    config.Anonymous1.pszMainIcon = 0xFFFFusize as *const u16; // TD_WARNING_ICON
+    config.pszMainInstruction = i.as_ptr();
+    config.pszContent = d.as_ptr();
+    config.cButtons = 2;
+    config.pButtons = buttons.as_ptr();
+    config.nDefaultButton = CANCEL;
+    let mut pressed = 0i32;
+    let hr = unsafe { TaskDialogIndirect(&config, &mut pressed, std::ptr::null_mut(), std::ptr::null_mut()) };
+    hr == 0 && pressed == MOVE
 }
 
 /// Moves one file to the Recycle Bin. `trash` recycles through `ITransferSource::RecycleItem`, which only recycles:

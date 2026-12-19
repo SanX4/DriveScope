@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
-use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri::{AppHandle, State, WebviewWindow};
 
 type S<'a> = State<'a, Arc<App>>;
 type R<T> = Result<T, String>;
@@ -458,6 +458,7 @@ pub fn set_zoom(window: WebviewWindow, factor: f64) -> R<()> {
 
 #[cfg(not(feature = "verify-hooks"))]
 pub fn focus_main(app: &AppHandle) {
+    use tauri::Manager;
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.show();

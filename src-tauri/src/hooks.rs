@@ -16,6 +16,8 @@ struct Script {
     recycle: String,
     recycled: Vec<String>,
     launched: Vec<String>,
+    /// Show Windows' own confirmation instead of answering from the script (for checking the dialog itself).
+    real_confirm: bool,
 }
 static SCRIPT: Mutex<Option<Script>> = Mutex::new(None);
 fn with<T>(f: impl FnOnce(&mut Script) -> T) -> T {
@@ -28,6 +30,9 @@ pub fn next_folder() -> Option<Option<String>> {
 }
 pub fn next_save() -> Option<Option<String>> {
     with(|s| s.saves.pop_front())
+}
+pub fn real_confirm() -> bool {
+    with(|s| s.real_confirm)
 }
 pub fn confirm(title: &str, instruction: &str, detail: &str) -> bool {
     with(|s| {
@@ -59,6 +64,7 @@ pub fn test_script(script: Value) {
         s.saves = list("saves").iter().map(|v| v.as_str().map(str::to_owned)).collect();
         s.confirms = list("confirms").iter().map(|v| v.as_bool().unwrap_or(false)).collect();
         s.recycle = script["recycle"].as_str().unwrap_or("real").to_owned();
+        s.real_confirm = script["realConfirm"] == true;
         s.confirm_seen.clear();
         s.recycled.clear();
         s.launched.clear();
