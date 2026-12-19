@@ -8,7 +8,6 @@ const os = require('node:os');
 const assert = require('node:assert/strict');
 const {spawn, spawnSync} = require('node:child_process');
 const {connect, delay} = require('./cdp');
-const PORT = 9333;
 
 async function main() {
   const root = path.resolve(__dirname, '..');
@@ -19,10 +18,10 @@ async function main() {
     exe = path.join(root, 'src-tauri/target/debug/drivescope.exe');
   }
   const data = await fs.mkdtemp(path.join(os.tmpdir(), 'drivescope-ui-verification-'));
-  const child = spawn(exe, [], {stdio: 'inherit', env: {...process.env, DRIVESCOPE_DATA_DIR: data, DRIVESCOPE_DEBUG_PORT: String(PORT)}});
+  const child = spawn(exe, [], {stdio: 'inherit', env: {...process.env, DRIVESCOPE_DATA_DIR: data, DRIVESCOPE_DEBUG_PORT: '0'}});
   const gone = new Promise(resolve => child.once('exit', resolve));
   try {
-    const page = await connect(PORT);
+    const page = await connect(path.join(data, 'webview', 'EBWebView', 'DevToolsActivePort'));
     try {await verifyUI(page, data);} finally {page.close();}
   } finally {
     child.kill(); await gone;
@@ -59,7 +58,7 @@ async function verifyUI(page, dataDir) {
   applySize();
   await page.send('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'no-preference'}]});
   const settle = async () => {await evaluate('driveMotion.finish();document.getAnimations().filter(a=>Number.isFinite(a.effect.getComputedTiming().endTime)).forEach(a=>a.finish());'); await delay(350);};
-  for (let i = 0; i < 100; i++) {if (await evaluate('state.drives.length > 0')) break; await delay(250);}
+  for (let i = 0; i < 100; i++) {if (await evaluate('typeof state !== "undefined" && state.drives.length > 0')) break; await delay(250);}
   assert.ok(await evaluate('state.drives.length > 0'), 'Real drive discovery');
   // The verification profile keeps what earlier runs stored; the checks start from the defaults (treemap, three rings).
   await evaluate('try{localStorage.removeItem("drivescope.mapStyle");localStorage.removeItem("drivescope.sunburstDepth");}catch{}state.mapStyle="treemap";state.sunburstDepth=3;');

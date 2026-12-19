@@ -1,11 +1,16 @@
 'use strict';
 // A small Chrome DevTools Protocol client for the app's own WebView2 window (opened with a debugging port).
+const fs = require('node:fs');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+// `port` is a number, or the path of the DevToolsActivePort file the browser writes when it was given port 0 (it
+// then picks a free port; a fixed one can fall inside a range Windows has reserved).
 async function connect(port, {timeout = 60000} = {}) {
   const started = Date.now();
+  const portFile = typeof port === 'string' ? port : null;
   let target;
   while (!target) {
     try {
+      if (portFile) port = Number(fs.readFileSync(portFile, 'utf8').split('\n')[0]);
       const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
       target = list.find(t => t.type === 'page' && /tauri\.localhost|^tauri:/.test(t.url));
     } catch {}
@@ -26,6 +31,11 @@ async function connect(port, {timeout = 60000} = {}) {
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
     return r.result.value;
   };
+  // The window can be found before its page has run its scripts (on a slow machine, by seconds): wait for the load.
+  for (let loaded = false; !loaded;) {
+    try {loaded = await evaluate('document.readyState === "complete" && location.href !== "about:blank"');} catch {}
+    if (!loaded) {if (Date.now() - started > timeout) throw new Error('The app window did not finish loading.'); await delay(250);}
+  }
   const key = async (name, {ctrl = false} = {}) => {
     const modifiers = ctrl ? 2 : 0;
     const codes = {Down: 40, Up: 38, Enter: 13, Escape: 27, Tab: 9, Space: 32};
