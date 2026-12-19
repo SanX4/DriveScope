@@ -21,6 +21,7 @@ const available = async root => {const d = await find(root); if (!d) throw new E
 
 // Scan events: one listener, fanned out to whoever asked.
 const progress = new Set(), browseProgress = new Set();
+let job = 0; // numbers each scan and folder review, so Stop names the one it is for
 const ready = Promise.all([
   listen('progress', e => {
     const data = e.payload;
@@ -61,7 +62,7 @@ window.driveScope = {
   settings: root => call('settings', {root}),
   pickFolder: root => call('pick_folder', {root}),
   saveExclusions: config => call('save_exclusions', {config}),
-  browse: path => call('browse', {path}),
+  browse: path => call('browse', {path, job: ++job}),
   export: request => call('export', {request}),
   browseProgress: fn => {browseProgress.add(fn); return () => browseProgress.delete(fn);},
   start: async config => {
@@ -69,10 +70,11 @@ window.driveScope = {
     // Noted before asking: a small scan can finish before the call returns. A refused start changes nothing.
     const before = {scanSeq, lastScan, scanRoot};
     scanSeq++; lastScan = null; scanRoot = config.root;
-    try {return await call('start', {config});}
+    try {return await call('start', {config, job: ++job});}
     catch (e) {({scanSeq, lastScan, scanRoot} = before); throw e;}
   },
-  cancel: () => call('cancel'),
+  // Stops the newest scan or folder review, even if this call reaches the app before that one has started.
+  cancel: () => call('cancel', {job}),
   pause: paused => call('pause', {paused: Boolean(paused)}),
   reveal: path => call('reveal', {path}),
   trash: paths => call('trash', {paths}),

@@ -40,6 +40,9 @@ pub struct Inner {
     pub snapshot: Option<Value>,
     pub detail: Option<Value>,
     pub active: Option<Job>,
+    /// The newest scan or folder review a Stop was meant for (numbered by the page). Calls can arrive out of order,
+    /// so a Stop can come before the job it stops has started; that job then starts already cancelled.
+    pub cancelled_job: u64,
     pub busy: bool,
     pub prefs: Option<Value>,
     pub inventory: Option<Vec<Value>>,
@@ -50,6 +53,16 @@ pub struct App {
     pub inner: Mutex<Inner>,
     pub data_dir: PathBuf,
     pub seq: AtomicU64,
+}
+
+impl Inner {
+    /// Makes `controls` the running job. `job` is the page's number for it (0 when it gave none).
+    pub fn begin(&mut self, controls: &Arc<Controls>, scan: bool, job: u64) {
+        if job != 0 && job <= self.cancelled_job {
+            controls.cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        self.active = Some(Job { controls: controls.clone(), scan });
+    }
 }
 
 pub struct BusyGuard(Arc<App>);
@@ -193,5 +206,26 @@ mod tests {
         assert!(exclusion_list("D:\\", &json!(["E:\\a"])).is_err());
         assert!(exclusion_list("D:\\", &json!(["rel"])).is_err());
         assert!(exclusion_list("D:\\", &json!("x")).is_err());
+    }
+}
+
+#[cfg(test)]
+mod job_tests {
+    use super::*;
+    use std::sync::atomic::Ordering::Relaxed;
+
+    #[test]
+    fn a_stop_that_arrives_first_still_stops_its_job_but_not_later_ones() {
+        let mut g = Inner::default();
+        g.cancelled_job = 3; // Stop for job 3 arrived before job 3 began
+        let early = Arc::new(Controls::default());
+        g.begin(&early, false, 3);
+        assert!(early.cancelled.load(Relaxed));
+        let later = Arc::new(Controls::default());
+        g.begin(&later, true, 4);
+        assert!(!later.cancelled.load(Relaxed));
+        let unnumbered = Arc::new(Controls::default());
+        g.begin(&unnumbered, true, 0);
+        assert!(!unnumbered.cancelled.load(Relaxed));
     }
 }
