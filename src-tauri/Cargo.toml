@@ -7,7 +7,7 @@ license = "Apache-2.0"
 publish = false
 
 [build-dependencies]
-tauri-build = "2"
+tauri-build = { version = "2", features = [] }
 
 [dependencies]
 # Only what the window needs (the same choice as Rbittorrent): no asset compression, no devtools.

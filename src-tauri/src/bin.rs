@@ -47,4 +47,12 @@ mod tests {
     fn rejects_odd_roots() {
         assert!(info("C:").is_none() && info("\\\\srv\\x").is_none() && info("C:\\x").is_none());
     }
+    #[test]
+    fn the_real_query_answers_with_sensible_numbers_or_says_it_cannot() {
+        let answer = info("C:\\");
+        println!("{answer:?}");
+        if let Some(v) = answer {
+            assert!(v["bytes"].as_i64().unwrap() >= 0 && v["items"].as_i64().unwrap() >= 0);
+        }
+    }
 }
