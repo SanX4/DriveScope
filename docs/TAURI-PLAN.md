@@ -1,5 +1,10 @@
 # Tauri port: plan
 
+**Status: implemented.** Differences from the plan below: the JavaScript scanner is kept, outside the app, as the
+reference the tests compare the engine with (`test/helpers/reference`); `history-store.js` takes its three file
+operations as a parameter; the confirmation is DriveScope's own TaskDialog so that Cancel is the default.
+Results: Setup 1.9 MB (was 103.2 MB), portable 6.9 MB (was 102.9 MB).
+
 Goal: replace Electron with Tauri 2 (WebView2) so the Windows installer drops from about 103 MB to a few MB. The UI,
 the `window.driveScope` API and every safety rule stay as they are.
 

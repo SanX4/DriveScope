@@ -1,7 +1,7 @@
 'use strict';
 // Builds every SVG in the DriveScope brand kit from the geometry in geometry.js and the outlined wordmark
 // in wordmark.json. Plain Node, no dependencies:   node brand/tools/build-svg.js
-// Also copies the on-dark mark to src/assets/drivescope-mark.svg (the sidebar mark).
+// Also copies the on-dark mark to ui/assets/drivescope-mark.svg (the sidebar mark).
 const fs = require('node:fs');
 const path = require('node:path');
 const { f, pinwheel, pinwheelPx, LIT, COLOR, VARIANTS } = require('./geometry');
@@ -107,8 +107,8 @@ function build() {
   }
   write('app-icon.svg', appIconSvg());
   for (const size of Object.keys(PX_ICONS)) write(`app-icon-${size}.svg`, appIconPxSvg(size));
-  fs.copyFileSync(path.join(out, 'mark-dark.svg'), path.join(root, 'src', 'assets', 'drivescope-mark.svg'));
-  console.log('SVG kit written to brand/svg and src/assets/drivescope-mark.svg');
+  fs.copyFileSync(path.join(out, 'mark-dark.svg'), path.join(root, 'ui', 'assets', 'drivescope-mark.svg'));
+  console.log('SVG kit written to brand/svg and ui/assets/drivescope-mark.svg');
 }
 
 module.exports = { appIconSvg, appIconPxSvg, PX_ICONS, markBody, build, U };

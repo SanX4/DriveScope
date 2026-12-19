@@ -15,7 +15,7 @@ The DriveScope mark is a drive disc cut into four folder blocks that pinwheel ar
 | `brand-board.png` | One-page overview with mockups (rendered once; the scripts do not rebuild it). |
 | `tools/` | Scripts that rebuild `svg/`, `png/` and the app's icon files. |
 
-The files the app itself uses are `src/assets/icon.ico` (installer, executable, window) and `src/assets/drivescope-mark.svg` (sidebar). Both are written by the scripts in `tools/`.
+The files the app itself uses are `ui/assets/icon.ico` (copied to `src-tauri/icons/icon.ico` for the installer, executable and window) and `ui/assets/drivescope-mark.svg` (sidebar). Both are written by the scripts in `tools/`.
 
 ## Colour
 
@@ -28,7 +28,7 @@ The files the app itself uses are `src/assets/icon.ico` (installer, executable, 
 | Text on dark | Paper | `#f2f3f6` | 242, 243, 246 |
 | Text and blocks on light | Black | `#000000` | 0, 0, 0 |
 
-Steel is the app's own accent (`src/style.css`). There is no grey in the mark. The tile is the only gradient in the kit and every stop is close to black. Contrast: steel on black 12.5:1, blue on black 4.8:1, steel deep on white 6.1:1, black on white 21:1. The kit is screen-only; no CMYK or Pantone values were set.
+Steel is the app's own accent (`ui/style.css`). There is no grey in the mark. The tile is the only gradient in the kit and every stop is close to black. Contrast: steel on black 12.5:1, blue on black 4.8:1, steel deep on white 6.1:1, black on white 21:1. The kit is screen-only; no CMYK or Pantone values were set.
 
 Use the **dark** variant on black or any dark surface, the **light** variant on white or light surfaces, and **black** or **white** when only one colour is available (print, stamps, favicons with a fixed colour). In the one-colour versions all four blocks share the colour; the gaps carry the idea.
 
@@ -58,10 +58,10 @@ Inter SemiBold, converted to outlines, tracking -18/1000 em. Inter is under the 
 
 ```powershell
 node brand/tools/build-svg.js
-npx electron brand/tools/make-icons.js
+npx --yes electron@44 brand/tools/make-icons.js
 ```
 
-`build-svg.js` writes `svg/` and `src/assets/drivescope-mark.svg`; `make-icons.js` runs it, then writes `png/` and `src/assets/icon.ico` (seven PNG-compressed sizes: 16, 24, 32, 48, 64, 128, 256). Electron is used only as an SVG rasteriser. `tools/wordmark.js` needs opentype.js, which is not a project dependency, and only needs re-running if the wordmark changes.
+`build-svg.js` writes `svg/` and `ui/assets/drivescope-mark.svg`; `make-icons.js` runs it, then writes `png/` and `ui/assets/icon.ico` (seven PNG-compressed sizes: 16, 24, 32, 48, 64, 128, 256). Electron is used only as an SVG rasteriser. `tools/wordmark.js` needs opentype.js, which is not a project dependency, and only needs re-running if the wordmark changes.
 
 ## Not done
 
