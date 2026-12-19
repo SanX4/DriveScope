@@ -8,7 +8,7 @@ body:
   - type: input
     attributes:
       label: DriveScope version
-      placeholder: 1.6.1
+      placeholder: 1.7.0
     validations:
       required: true
   - type: dropdown

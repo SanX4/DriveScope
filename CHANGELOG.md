@@ -4,6 +4,10 @@ User-facing notes. Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-19
+
+Minor release: the same app in a much smaller package. Settings, exclusions and scan history are read as before.
+
 ### Much smaller downloads
 
 - DriveScope now runs on Tauri and the WebView2 runtime that is part of Windows, instead of Electron. The setup program
