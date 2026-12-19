@@ -25,34 +25,28 @@ Detailed behaviour, limits and developer notes. For installing the app see the [
 - **Exclusions** are saved in the current Windows user's local DriveScope settings, per volume and not per drive letter. A volume is identified by its serial number, so a removable drive that gets another letter keeps its own exclusions and never takes another drive's. A drive that reports no serial number is keyed by its letter. Entries saved under a drive letter by earlier versions are still read, and move to the volume key the next time exclusions are saved. Changes apply to the next scan, and folder exploration uses that scan's exclusions. Excluded contents do not count towards scanned totals, so the sizes of their parent folders are partial. Existing results keep their original scope until you rescan. Junctions and paths outside the chosen drive are rejected.
 - Network drives are not listed.
 
-### Two scan engines
+### The scan engine
 
-Both engines follow the same read-only rules. The default is a small native helper (`drivescope-scan.exe`, written in Rust) that asks Windows for each folder's listing in bulk and gets names, sizes, dates, attributes and file IDs without opening any file. It opens folders only, to list them, and never opens a file for its data. If the helper is missing or fails to start, DriveScope uses the original JavaScript scanner and shows "Compatibility scanner" under the scan scope.
+One engine, written in Rust (`native/drivescope-scan`), runs on its own thread inside the program. It asks Windows for each folder's listing in bulk and gets names, sizes, dates, attributes and file IDs without opening any file. It opens folders only, to list them, and never opens a file for its data. The same engine also builds as a command-line program, `drivescope-scan.exe`, which the tests and the benchmark use.
 
-Junctions, symbolic links and Windows app-execution aliases (the `WindowsApps` shortcuts) are skipped by both. Windows lists cloud-sync folders such as OneDrive and Phone Link as links, although they are ordinary folders. Both scanners read them, and tell links from ordinary folders by asking for each entry's real type.
+Junctions, symbolic links and Windows app-execution aliases (the `WindowsApps` shortcuts) are skipped. Windows lists cloud-sync folders such as OneDrive and Phone Link as links, although they are ordinary folders; they are read, and links are told from ordinary folders by asking for each entry's real type.
 
-The two can still differ on a real PC:
-
-- Packaged apps (Microsoft Store and MSIX) get virtual `Packages\…\LocalCache` folders in which Windows shows the same file under a second path. Both paths report the same file ID and a link count of 1. The fast scanner compares file IDs, so it counts the file once. The compatibility scanner only compares the names of files that report more than one link (to keep its memory use flat), so it counts the file under both paths. On one Windows 11 profile that was 376 files and 80 MB of 61.7 GB (0.13%).
-- The fast scanner reads the size of system files that Windows refuses to stat, such as `pagefile.sys` (21 GB on one test drive), from the folder listing and counts them. The compatibility scanner cannot read them and reports them as skipped.
-
-With those exceptions, a scan of that whole profile (547,000 files, 8,958 of them online-only) gave identical file, folder, skipped and link counts in both scanners. Folder sizes, categories and file types differed only by those 80 MB and by files that changed while the scans ran.
+The tests compare it with a second scanner written independently in JavaScript (`test/helpers/reference`). That scanner was the fallback in 1.6.1 and earlier and is no longer part of the app.
 
 ### Speed
 
 A background worker, bounded metadata requests, a bounded memory heap, throttled progress events and paged lists keep the interface responsive. Speed depends on the type of storage, the number of files and permissions. Full scans are folder scans, not NTFS MFT scans.
 
-- On a generated tree of 300,000 files in 30,000 folders on an SSD, with a warm cache, the native engine took 1.2 s and the JavaScript scanner 10.5 s (about 8.5 times faster). `node build/bench-scan.js` repeats the comparison and also reports peak memory.
-- On real SSD drives the native engine was 8 to 12 times faster. A system drive with 1.06 million files took 13.5 to 20 s the first time and 6 to 8 s on repeats, against 166 s. A data drive with 547,000 files took 4.4 s the first time and 2.1 s on repeats, against 27 to 37 s.
+- These were measured with the engine as a separate program (1.6.1). `node build/bench-scan.js` repeats the comparison with the reference scanner and reports peak memory: on a generated tree of 300,000 files in 30,000 folders on an SSD, with a warm cache, the engine took 1.2 s.
+- On real SSD drives A system drive with 1.06 million files took 13.5 to 20 s the first time and 6 to 8 s on repeats. A data drive with 547,000 files took 4.4 s the first time and 2.1 s on repeats.
 - A first scan reads folder listings from disk, and a repeat finds many of them in the Windows cache. A fully cold run (right after boot, or with the cache flushed) needs administrator rights and was not forced, so the first-time figures are only partly cold. No hard disk or remote network share has been measured.
 
 ## How sizes are counted
 
 - A large file is strictly greater than 200 MB (200 × 1,024² bytes). A file of exactly 200 MB is not included. The largest 2,000 are kept to limit memory use, and the summary counts all matching files even when the list is capped.
 - Sizes use 1,024-byte units and show logical file lengths. File contents are never read.
-- A file with several hardlink names is counted once, at a name chosen by a fixed rule that does not depend on scan order or on the engine: the name in the folder whose path sorts first, ignoring case (inside one folder, the name the folder lists first). That name carries the file's bytes in folder sizes, categories, file types and the largest-files list. The JavaScript scanner tracks up to one million linked files and the native one up to four million (the native helper then uses roughly 170 MB on a drive with a million files). Past the limit, extra names are counted normally and the result says so.
-- The native engine also reads Windows file attributes. It reports the space scanned files occupy on disk (allocation size), and recognises cloud-only placeholders such as OneDrive online-only files. These are listed with a **Cloud only** tag, counted separately, left out of the scanned totals and the on-disk figure, and cannot be selected for the Recycle Bin, because removing them would delete the cloud copy.
-- The JavaScript scanner cannot read attributes. Inside a cloud-sync folder, it treats a file that has a size but no space allocated on disk as online-only. The one visible difference is that a tiny local file kept inside its directory record (under about 700 bytes) is then also called cloud-only, which only keeps it out of the totals and the Recycle Bin.
+- A file with several hardlink names is counted once, at a name chosen by a fixed rule that does not depend on scan order: the name in the folder whose path sorts first, ignoring case (inside one folder, the name the folder lists first). That name carries the file's bytes in folder sizes, categories, file types and the largest-files list. The engine tracks up to four million linked files (about 170 MB of memory on a drive with a million files). Past the limit, extra names are counted normally and the result says so.
+- The engine also reads Windows file attributes. It reports the space scanned files occupy on disk (allocation size), and recognises cloud-only placeholders such as OneDrive online-only files. These are listed with a **Cloud only** tag, counted separately, left out of the scanned totals and the on-disk figure, and cannot be selected for the Recycle Bin, because removing them would delete the cloud copy.
 - Sparse and compressed files can still make logical totals differ from drive usage.
 - After a whole-drive Full scan, **Where the space went** compares the used space Windows reports with the bytes the scan found.
 
@@ -68,12 +62,12 @@ A background worker, bounded metadata requests, a bounded memory heap, throttled
 
 - A Full scan keeps its folder tree (each folder's size, file count, the bytes of its own files and whether it was read in full) and sends the part worth showing: folders of at least 1 MiB, at most 20,000. When there are more, only folders strictly larger than the first one that did not fit are kept, so equal sizes are never split by timing. The rest of a folder's size is shown as "Smaller folders".
 - The Folders tab, **Explore scan folder** and the Map tab read from this tree, so they open folders without a new scan. The tree has no file identities, which is why recycling is only offered in the exact **Review every file here** list and in the Files tab. Quick scans have no tree.
-- Both engines build the same tree. On a real drive with 455,000 files, 5,151 of 5,152 folders were identical, the difference being `pagefile.sys`. On a system drive with 1.06 million files the tree is 12,776 folders and 608 KB of data.
+- On a system drive with 1.06 million files the tree is 12,776 folders and 608 KB of data.
 - Tree sizes are as scanned. After files go to the Recycle Bin they are marked partial, and a new scan refreshes them.
 - The **Sunburst** style draws the same tree as rings: the folder shown in the middle, its contents in ring 1 and each later ring one folder level deeper, with 1 to 4 rings (3 by default). Each arc's angle is in proportion to its size. Opening an arc, going up and changing the number of rings never scan anything.
 - Arcs narrower than about 9 pixels along their ring (never less than 2 degrees) are merged into one hatched "smaller items" arc, so every ring adds up exactly to the arc it sits on. Folders the tree left out keep their own "Smaller folders" arc. Partial folders keep a dashed edge, and an arc you can open is always wide enough to select.
 - Each arc you can open is a labelled button. One of them is the tab stop and the arrow keys move between them.
-- The chosen style and number of rings are kept in the window's local storage on this PC. Without them the Map tab opens as a treemap with three rings. The geometry is in `src/sunburst.js`, which has no interface code and is unit-tested.
+- The chosen style and number of rings are kept in the window's local storage on this PC. Without them the Map tab opens as a treemap with three rings. The geometry is in `ui/sunburst.js`, which has no interface code and is unit-tested.
 
 ## Space Explainer
 
@@ -89,7 +83,7 @@ Each entry says what it is and gives the steps to make it smaller, or says to le
 
 Places match by path in any user profile and on any drive, ignoring case. A place inside another listed place belongs to the outer one, so nothing is counted twice. Sizes are the scan's own figures: folders under 1 MiB are not in a Full scan's folder tree, and a Quick scan only offers its largest folders. The Folders and Files tabs tag listed places with **Explained**, which opens the matching entry.
 
-The tab removes nothing and runs no command. **Copy** puts the command shown on the clipboard for you to run. **Open …** buttons open only a fixed list of Windows pages and programs: Storage settings (`ms-settings:storagesense`), Storage Sense (`ms-settings:storagepolicies`), Disk Cleanup (`cleanmgr.exe`), System Protection (`SystemPropertiesProtection.exe`), Installed apps and the Recycle Bin. The interface can only name an entry and step, or a page by its ID, so no other text or address can be copied or opened through it. Finding these places reads nothing new, except to check whether a `Cargo.toml` or `pyvenv.cfg` file exists for at most 500 candidate folders. The commands and page names come from the tools' and Microsoft's documentation as of 2026. A tool's own documentation is the authority if they differ.
+The tab removes nothing and runs no command. **Copy** puts the command shown on the clipboard for you to run. **Open …** buttons open only a fixed list of Windows pages and programs: Storage settings (`ms-settings:storagesense`), Storage Sense (`ms-settings:storagepolicies`), Disk Cleanup (`cleanmgr.exe`), System Protection (`SystemPropertiesProtection.exe`), Installed apps and the Recycle Bin. A page is opened by its ID from a fixed table in the Rust side, and Copy takes the command from the built-in list by entry and step. Finding these places reads nothing new, except to check whether a `Cargo.toml` or `pyvenv.cfg` file exists for at most 500 candidate folders. The commands and page names come from the tools' and Microsoft's documentation as of 2026. A tool's own documentation is the authority if they differ.
 
 ## Scan history
 
@@ -106,9 +100,10 @@ The tab removes nothing and runs no command. **Copy** puts the command shown on 
 ## Cleanup
 
 - Cleanup is a separate step that you confirm. Before moving each selected file, DriveScope checks that it still has its recorded identity, size, modification time and allowed location. Changed, linked, protected and out-of-scope files are refused. Rescan changed files before cleaning them up.
-- These can be viewed but never recycled through the app: Windows, Program Files, ProgramData, AppData, the Recycle Bin, System Volume Information, `Windows.old` and the other upgrade and recovery folders, files directly at the drive root, anything inside a `.git`, `.ssh`, `.gnupg`, `.aws`, `.azure` or `.kube` folder, files that look like secrets (`.env`, SSH keys, `*.kdbx`, `*.pfx`, `*.p12`), cloud-only files, and files with more than one hardlink name. They show a tag and a disabled checkbox. The same rules are applied again to the file's current state when you confirm. The rules are in `src/protection.js`.
+- These can be viewed but never recycled through the app: Windows, Program Files, ProgramData, AppData, the Recycle Bin, System Volume Information, `Windows.old` and the other upgrade and recovery folders, files directly at the drive root, anything inside a `.git`, `.ssh`, `.gnupg`, `.aws`, `.azure` or `.kube` folder, files that look like secrets (`.env`, SSH keys, `*.kdbx`, `*.pfx`, `*.p12`), cloud-only files, and files with more than one hardlink name. They show a tag and a disabled checkbox. The same rules are applied again to the file's current state when you confirm. The rules are in `src-tauri/src/protect.rs`, and `ui/protection.js` applies the same ones to label rows; a shared list of test cases keeps the two in step.
 - The confirmation shows the total size, and adds a line when selected files are in a OneDrive folder. A result card then shows what moved, the free space and Recycle Bin size before and after, and anything left in place. Space comes back when you empty the Recycle Bin in Windows. DriveScope has no permanent-delete or empty-the-bin button.
-- Cleanup calls the Windows shell's recycle operation through Electron's `shell.trashItem`. According to Electron's source, when Windows cannot recycle an item (the bin is off for that drive, or too small for the file) the call fails and does not delete the file. DriveScope reports this, checks whether the file is still there, and compares the Recycle Bin's size and item count (read with the Windows `SHQueryRecycleBinW` call) before and after. That failure path was read from the source and has not been tested with the bin turned off, because that needs a Windows setting changed. The normal path was tested: a disposable file moved, and the bin's count and size rose by exactly that file.
+- The confirmation is a Windows dialog with **Cancel** as the default button. Closing it cancels.
+- Cleanup recycles through the Windows shell's `ITransferSource::RecycleItem` (the [`trash`](https://github.com/Byron/trash-rs) crate), which only recycles: when Windows cannot recycle an item (the bin is off for that drive, or the file is too large for it) the call fails and the file stays. DriveScope reports this, checks whether the file is still there, and compares the Recycle Bin's size and item count (`SHQueryRecycleBinW`) before and after. That failure path comes from the crate's source and has not been tested with the bin turned off, because that needs a Windows setting changed. The normal path was tested: a disposable file moved to the bin.
 - Each cleanup is logged to `cleanup-journal.jsonl` in the app-data folder (time, path, size and outcome for each file). The log stays on this PC. Past 5 MB it is kept as one archive file and a new log starts.
 
 ## Applications and drivers
@@ -132,25 +127,34 @@ The tab removes nothing and runs no command. **Copy** puts the command shown on 
 
 - **Ctrl** with **+** or **=**, **Ctrl** with **-**, and **Ctrl+0** enlarge, reduce and reset the interface, from 75% to 200%.
 - Reduced motion turns off animation. Reduced transparency uses solid surfaces, and increased contrast makes the edges between surfaces clearer. The layout adapts to narrow windows and enlarged text.
-- The icon is `src/assets/icon.ico` and the sidebar mark is `src/assets/drivescope-mark.svg`. The logo files and the scripts that rebuild them are described in the [brand kit](../brand/README.md).
+- The icon is `src-tauri/icons/icon.ico` and the sidebar mark is `ui/assets/drivescope-mark.svg`. The logo files and the scripts that rebuild them are described in the [brand kit](../brand/README.md).
 
 ## Installer
 
-- The setup program installs for your Windows account and works offline. It lets you choose the folder, adds a Start menu entry, offers a desktop shortcut and can start DriveScope when it finishes.
-- It requires an empty folder or the registered DriveScope installation. Application files that were changed after installation block an overwrite.
-- A generated list of file hashes identifies the files the package owns. Uninstalling removes application files that still match, keeps unrelated or modified files, skips linked folders, and keeps application data and saved exclusions. A folder that still holds files may remain, and a later fresh install then needs another empty folder. The install folder is never deleted recursively.
+- The setup program (NSIS, built by Tauri's bundler with `src-tauri/installer-hooks.nsh`) installs for your Windows account, into `%LOCALAPPDATA%\DriveScope` unless you choose another folder. It adds a Start menu entry, offers a desktop shortcut and can start DriveScope when it finishes. `/S` installs silently and `/NS` creates no shortcuts.
+- It works offline where the WebView2 runtime is present (Windows 11 and updated Windows 10). Otherwise it downloads the runtime from Microsoft.
+- It refuses a folder that holds other files and is not an existing DriveScope.
+- An installed DriveScope 1.6.1 or earlier is removed with its own uninstaller first. App data is kept.
+- Uninstalling removes only the files it installed, keeps anything else in the folder, and keeps the app data.
 - Setup and uninstall stop if DriveScope is running and ask you to close it. They never close it for you.
-- Packaging uses electron-builder's NSIS include hooks, a PowerShell safety script and the file list generated from the final packaged files. The hashes apply only to packaged application files. The script needs the Windows PowerShell that comes with Windows. If a check fails, setup stops and does not use the unverified location.
-- Builds are not code-signed, and automatic updates are not enabled. Resource editing (for the icon) is turned on separately from code signing, as described in [electron-builder's Windows settings](https://www.electron.build/v26/docs/win/).
+- The portable file is the same program, run from anywhere.
+- Builds are not code-signed, and there are no automatic updates.
+
+## How it is put together
+
+- `ui/` is the interface: plain HTML, CSS and JavaScript. `ui/bridge.js` provides `window.driveScope`, the only way it reaches the rest of the app.
+- `src-tauri/` is the program. It owns the drive list, the current scan and every operation on the disk or Windows, and checks each request against that scan: the page cannot name a file or folder the scan did not produce. Scan history and the Space Explainer's matching run in the page, over three fixed file commands for the history file and an existence check for marker files inside the scan.
+- The page is served from the program itself with the policy `default-src 'self'; connect-src ipc: http://ipc.localhost`. It is granted no plugin permissions.
+- WebView2 keeps its own profile (the map style, caches) in `%LOCALAPPDATA%\local.drivescope.desktop`. Settings, history and the cleanup log stay in `%APPDATA%\DriveScope`.
 
 ## Development and tests
 
 The build commands are in the [README](../README.md#build-from-source).
 
-- `npm start` and `npm test` work without a built native helper: the app uses the JavaScript scanner and the tests that compare the two engines are skipped.
-- `npm run build` builds the helper first, checks its version handshake and packages it as `resources/native/drivescope-scan.exe`, so the installer's file list covers it. Without the MSVC linker, set `DRIVESCOPE_CARGO_TOOLCHAIN` (for example `stable-x86_64-pc-windows-gnu`) for a local build only. Release builds should use MSVC.
-- `npm test` covers scanning (scope, modes, thresholds, totals, largest-file retention, exclusions, pause, resume and cancellation, links and junctions), parity between the two engines, a check that the native helper's source makes no calls that write or open files for their data, hardlinks and file identity, protected places and cleanup checks, the cleanup log, the folder tree and both maps, the Space Explainer, scan history, applications and drivers, sorting, date filters and CSV export. Hashing is done by the test code, never during a normal scan.
+- `npm start` builds and runs a development copy. `npm run build` writes the setup program and the portable file to `release/` and checks that the program needs no Visual C++ runtime.
+- `npm test` covers the interface's pure modules and the engine as a command-line program, including parity with the reference scanner (those tests are skipped until `drivescope-scan.exe` is built) and a check that the engine's source makes no calls that write or open files for their data.
+- `npm run test:rust` covers the engine and the program's own rules: path containment, protected places, the checks before recycling, the cleanup log, settings, application lists and CSV reports.
 - Tests that mount discs and virtual disks are opt-in: set `DRIVESCOPE_TEST_ISO=1`, or set `DRIVESCOPE_TEST_VHD=1` in an elevated shell.
-- `npm run verify-ui` finds the real drives and runs real worker scans and file-preservation checks on disposable test files, covering views, filters, navigation, cleanup, export, accessibility and layouts. Native dialog choices, recycle calls, clipboard copies and Windows page launches are simulated. It does not recycle your files or open Explorer.
-- `powershell.exe -NoProfile -File build/verify-installer.ps1 -Workspace <workspace>` runs real install, reinstall, older-version upgrade and uninstall checks in a new disposable folder. It checks both shortcut choices, that unrelated files and application data are kept, that linked folders are rejected and that registry entries are cleaned up. It refuses to run if DriveScope is already registered as installed, and leaves its test files in the workspace for inspection.
-- Electron's isolated renderer calls a small preload API. File system and Explorer operations run in the main process. See the [Electron shell API](https://www.electronjs.org/docs/latest/api/shell), [dialog API](https://www.electronjs.org/docs/latest/api/dialog) and [security guidance](https://www.electronjs.org/docs/latest/tutorial/security/).
+- `npm run verify-ui` builds the program with the `verify-hooks` feature, which scripts the dialogs and the recycle and adds fixture drives, and drives its real window over WebView2's debugging port. Scans, stored files and file checks are real; it does not recycle your files or open Explorer. The shipped build has none of these hooks.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File build/verify-installer.ps1 [-OldSetup <1.6.1 Setup>]` runs real install, reinstall, uninstall and upgrade checks in a disposable folder, and removes it afterwards. It refuses to run if DriveScope is already installed.
+- `node build/third-party-licenses.js` rewrites `THIRD-PARTY-LICENSES.txt` after the Rust dependencies change.

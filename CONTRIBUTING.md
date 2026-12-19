@@ -12,8 +12,7 @@ and paths: remove anything you would not want public.
 
 1. Build as described in the [README](README.md#build-from-source).
 2. Make the change, with a test that fails without it.
-3. Run `npm test` and `npm run verify-ui`. Both must pass. For the Rust helper, also run
-   `cargo test --release` in `native/drivescope-scan`.
+3. Run `npm test`, `npm run test:rust` and `npm run verify-ui`. All must pass.
 
 Rules that decide a review:
 

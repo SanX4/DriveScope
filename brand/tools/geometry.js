@@ -84,7 +84,7 @@ function pinwheelPx(size, { a, b, gap, R, r }) {
     .map(([x0, y0, x1, y1]) => block(x0, y0, x1, y1, C, R, r));
 }
 
-// Colour roles. STEEL is the app's accent (see src/style.css). The app icon tile is metallic black (a gradient, see
+// Colour roles. STEEL is the app's accent (see ui/style.css). The app icon tile is metallic black (a gradient, see
 // build-svg.js metalTile); `ink` is true black for text and blocks on light backgrounds. No grey anywhere in the mark.
 const COLOR = {
   ink: '#000000',

@@ -19,7 +19,7 @@
     "icon": ["icons/icon.ico"],
     "publisher": "DriveScope",
     "shortDescription": "A focused, local Windows drive scanner",
-    "resources": {"../LICENSE": "LICENSE", "../NOTICE": "NOTICE"},
+    "resources": {"../LICENSE": "LICENSE", "../NOTICE": "NOTICE", "../THIRD-PARTY-LICENSES.txt": "THIRD-PARTY-LICENSES.txt"},
     "windows": {
       "webviewInstallMode": {"type": "downloadBootstrapper"},
       "nsis": {"installMode": "currentUser", "installerIcon": "icons/icon.ico", "displayLanguageSelector": false, "installerHooks": "installer-hooks.nsh"}

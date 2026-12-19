@@ -1,7 +1,7 @@
 'use strict';
-// Rasterises the brand SVGs to PNG and assembles the Windows icon.   npx electron brand/tools/make-icons.js
+// Rasterises the brand SVGs to PNG and assembles the Windows icon.   npx --yes electron@44 brand/tools/make-icons.js
 // Runs build-svg.js first, then writes:
-//   src/assets/icon.ico        multi-size Windows icon (16, 24, 32, 48, 64, 128, 256), PNG-compressed entries
+//   ui/assets/icon.ico        multi-size Windows icon (16, 24, 32, 48, 64, 128, 256), PNG-compressed entries
 //   brand/png/app-icon-*.png   app icon at 16 ... 1024 px
 //   brand/png/mark-*.png, lockup-horizontal-*.png   marks and lockups for documents
 // Electron is used only as a convenient SVG rasteriser; nothing here ships in the app.
@@ -54,7 +54,7 @@ app.whenReady().then(async () => {
       icons[size] = await raster(iconSvg(size), size);
       fs.writeFileSync(path.join(pngDir, `app-icon-${size}.png`), icons[size]);
     }
-    fs.writeFileSync(path.join(root, 'src', 'assets', 'icon.ico'), buildIco(ICO_SIZES.map(size => ({ size, png: icons[size] }))));
+    fs.writeFileSync(path.join(root, 'ui', 'assets', 'icon.ico'), buildIco(ICO_SIZES.map(size => ({ size, png: icons[size] }))));
 
     const svgDir = path.join(root, 'brand', 'svg');
     for (const v of ['dark', 'light']) {
@@ -63,7 +63,7 @@ app.whenReady().then(async () => {
       const [, w, h] = lockup.match(/viewBox="0 0 (\d+) (\d+)"/);
       fs.writeFileSync(path.join(pngDir, `lockup-horizontal-${v}.png`), await raster(lockup, w * 2, h * 2));
     }
-    console.log('Icon set written: src/assets/icon.ico and brand/png');
+    console.log('Icon set written: ui/assets/icon.ico and brand/png');
   } catch (e) { console.error(e); process.exitCode = 1; }
   app.quit();
 });

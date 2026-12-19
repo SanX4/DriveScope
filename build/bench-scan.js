@@ -1,5 +1,6 @@
 'use strict';
-// Compares the JavaScript scanner with the native helper, in separate processes so peak memory can be measured.
+// Compares the engine (as the drivescope-scan.exe command-line program) with the reference JavaScript scanner the tests
+// use, in separate processes so peak memory can be measured.
 //   node build/bench-scan.js                               generate a tree in the temp folder (300000 files, 30000 folders)
 //   node build/bench-scan.js --files 100000 --dirs 10000
 //   node build/bench-scan.js --root D:\Some\Folder          scan an existing folder or drive (read-only); nothing is generated
@@ -15,8 +16,8 @@ const nativePath = path.resolve(__dirname, '../native/drivescope-scan/target/rel
 const arg = (name, fallback) => {const i = process.argv.indexOf('--' + name); return i > 0 ? process.argv[i + 1] : fallback;};
 
 async function child(engine, root) {
-  const {scan} = require('../src/scanner');
-  const {scanNative} = require('../src/native-engine');
+  const {scan} = require('../test/helpers/reference/scanner');
+  const {scanNative} = require('../test/helpers/reference/native-engine');
   const options = {root, mode: 'full', minSize: 1, folderMinSize: 1};
   const started = process.hrtime.bigint();
   const result = engine === 'js' ? await scan(options) : await scanNative({...options, nativePath});
@@ -63,7 +64,7 @@ async function generate(files, dirs) {
 
 (async () => {
   if (arg('child')) return child(arg('child'), arg('root'));
-  const {nativeAvailable} = require('../src/native-engine');
+  const {nativeAvailable} = require('../test/helpers/reference/native-engine');
   if (!await nativeAvailable(nativePath)) throw new Error('Build the helper first: cargo build --release --manifest-path native/drivescope-scan/Cargo.toml');
   const given = arg('root', '');
   const root = given ? path.resolve(given) : await generate(Number(arg('files', 300000)), Number(arg('dirs', 30000)));

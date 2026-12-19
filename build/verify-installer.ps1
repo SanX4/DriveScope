@@ -41,7 +41,7 @@ try {
 
   Check ((Install $testRoot) -eq 0) 'Clean per-user installation succeeds'
   $exe=Join-Path $testRoot 'DriveScope.exe'
-  foreach($name in 'DriveScope.exe','uninstall.exe','LICENSE','NOTICE') {Check (Test-Path (Join-Path $testRoot $name)) "Installed: $name"}
+  foreach($name in 'DriveScope.exe','uninstall.exe','LICENSE','NOTICE','THIRD-PARTY-LICENSES.txt') {Check (Test-Path (Join-Path $testRoot $name)) "Installed: $name"}
   Check ((Get-ItemProperty $uninstallKey).DisplayVersion -eq $version) 'Windows uninstall registration has the correct version'
   Check (Test-Path -LiteralPath $startLink) 'Start menu shortcut is created'
 
