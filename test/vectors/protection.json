@@ -1,0 +1,182 @@
+[
+ {
+  "path": "C:\\Windows\\System32\\drivers\\x.sys",
+  "reason": "a Windows system folder"
+ },
+ {
+  "path": "c:/WINDOWS/x.dll",
+  "reason": "a Windows system folder"
+ },
+ {
+  "path": "D:\\Windows.old\\Users\\a\\b.docx",
+  "reason": "a previous Windows installation"
+ },
+ {
+  "path": "E:\\$WINDOWS.~BT\\Sources\\install.esd",
+  "reason": "Windows upgrade files"
+ },
+ {
+  "path": "E:\\$WINDOWS.~WS\\a",
+  "reason": "Windows upgrade files"
+ },
+ {
+  "path": "C:\\$SysReset\\a",
+  "reason": "Windows reset files"
+ },
+ {
+  "path": "C:\\Recovery\\r.wim",
+  "reason": "a Windows recovery folder"
+ },
+ {
+  "path": "C:\\System Volume Information\\x",
+  "reason": "a Windows system folder"
+ },
+ {
+  "path": "C:\\$Recycle.Bin\\S-1\\a",
+  "reason": "the Recycle Bin"
+ },
+ {
+  "path": "C:\\Documents and Settings\\a",
+  "reason": "a Windows system folder"
+ },
+ {
+  "path": "C:\\Program Files\\App\\a.dll",
+  "reason": "an installed-program folder"
+ },
+ {
+  "path": "C:\\Program Files (x86)\\App\\a.dll",
+  "reason": "an installed-program folder"
+ },
+ {
+  "path": "C:\\ProgramData\\a\\b",
+  "reason": "an installed-program folder"
+ },
+ {
+  "path": "C:\\pagefile.sys",
+  "reason": "a file in the drive root"
+ },
+ {
+  "path": "D:\\file.txt",
+  "reason": "a file in the drive root"
+ },
+ {
+  "path": "D:\\Users\\Bob\\AppData\\Local\\x.db",
+  "reason": "application data"
+ },
+ {
+  "path": "D:\\Users\\Bob\\appdata\\Roaming\\y",
+  "reason": "application data"
+ },
+ {
+  "path": "D:\\code\\repo\\.git\\objects\\a",
+  "reason": "a Git repository"
+ },
+ {
+  "path": "D:\\Users\\Bob\\.ssh\\known_hosts",
+  "reason": "SSH keys"
+ },
+ {
+  "path": "D:\\Users\\Bob\\.gnupg\\k",
+  "reason": "GPG keys"
+ },
+ {
+  "path": "D:\\Users\\Bob\\.aws\\credentials",
+  "reason": "cloud credentials"
+ },
+ {
+  "path": "D:\\Users\\Bob\\.azure\\c",
+  "reason": "cloud credentials"
+ },
+ {
+  "path": "D:\\Users\\Bob\\.kube\\config",
+  "reason": "cluster credentials"
+ },
+ {
+  "path": "D:\\code\\.env",
+  "reason": "an environment (secrets) file"
+ },
+ {
+  "path": "D:\\code\\.ENV.local",
+  "reason": "an environment (secrets) file"
+ },
+ {
+  "path": "D:\\code\\.env.production",
+  "reason": "an environment (secrets) file"
+ },
+ {
+  "path": "D:\\code\\.environment",
+  "reason": null
+ },
+ {
+  "path": "D:\\code\\env",
+  "reason": null
+ },
+ {
+  "path": "D:\\k\\id_rsa",
+  "reason": "an SSH key"
+ },
+ {
+  "path": "D:\\k\\ID_ED25519.pub",
+  "reason": "an SSH key"
+ },
+ {
+  "path": "D:\\k\\id_rsa.bak",
+  "reason": null
+ },
+ {
+  "path": "D:\\k\\id_ecdsa",
+  "reason": "an SSH key"
+ },
+ {
+  "path": "D:\\k\\id_dsa.pub",
+  "reason": "an SSH key"
+ },
+ {
+  "path": "D:\\v\\pass.KDBX",
+  "reason": "a password or certificate file"
+ },
+ {
+  "path": "D:\\v\\cert.pfx",
+  "reason": "a password or certificate file"
+ },
+ {
+  "path": "D:\\v\\cert.p12",
+  "reason": "a password or certificate file"
+ },
+ {
+  "path": "D:\\v\\cert.p12x",
+  "reason": null
+ },
+ {
+  "path": "D:\\Users\\Bob\\Downloads\\movie.mkv",
+  "reason": null
+ },
+ {
+  "path": "D:\\Windowsx\\a.txt",
+  "reason": null
+ },
+ {
+  "path": "D:\\a\\Windows\\b.txt",
+  "reason": null
+ },
+ {
+  "path": "relative\\path.txt",
+  "reason": null
+ },
+ {
+  "path": "C:",
+  "reason": null
+ },
+ {
+  "path": "C:file",
+  "reason": null
+ },
+ {
+  "path": "\\\\srv\\share\\a.txt",
+  "reason": null
+ },
+ {
+  "path": "C:\\Windows",
+  "reason": "a file in the drive root"
+ }
+]

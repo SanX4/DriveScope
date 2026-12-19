@@ -13,8 +13,8 @@ const fsSync = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const {spawnSync} = require('node:child_process');
-const {scan} = require('../src/scanner');
-const {scanNative} = require('../src/native-engine');
+const {scan} = require('./helpers/reference/scanner');
+const {scanNative} = require('./helpers/reference/native-engine');
 const nativePath = path.resolve(__dirname, '../native/drivescope-scan/target/release/drivescope-scan.exe');
 const skip = process.platform !== 'win32' ? 'Windows only'
   : !fsSync.existsSync(nativePath) ? 'native helper not built'

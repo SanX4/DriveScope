@@ -6,8 +6,7 @@
 //!     `cancel`, `pause` and `resume`. Closing stdin cancels the scan.
 //!   * stdout carries progress messages (`"t":"p"`); the last one has `"done":true`.
 //! The engine only lists directories. It never opens a file, writes, or changes anything.
-mod engine;
-mod winfs;
+use drivescope_scan::engine;
 
 use std::io::BufRead;
 use std::sync::atomic::Ordering::Relaxed;

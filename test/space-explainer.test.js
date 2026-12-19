@@ -3,7 +3,7 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const {CATALOG, TOOLS, ADVICE, explain, markersNeeded, tagged, signature, MAX_MARKER_CHECKS, MAX_LOCATIONS} = require('../src/space-explainer');
+const {CATALOG, TOOLS, ADVICE, explain, markersNeeded, tagged, signature, MAX_MARKER_CHECKS, MAX_LOCATIONS} = require('../ui/space-explainer');
 
 const MB = 1024 ** 2;
 const folders = list => ({folders: list.map(([p, size, partial]) => ({path: p, size, partial: Boolean(partial)}))});
@@ -163,8 +163,12 @@ test('bad input gives no findings instead of failing', () => {
   assert.deepEqual(explain({folders: [null, {path: 5, size: 1}, {path: 'C:\\x', size: NaN}], files: 'no'}), []);
 });
 
-test('main opens pages only through the TOOLS list and copies only catalog commands', () => {
-  const main = fs.readFileSync(path.join(__dirname, '..', 'src', 'main.js'), 'utf8');
-  assert.match(main, /Object\.hasOwn\(explainer\.TOOLS, id\)/);
-  assert.match(main, /explainer\.signature\(id\)\?\.steps\[step\]\?\.command/);
+test('the app opens pages only through the TOOLS list and copies only catalog commands', () => {
+  const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  // The Rust side has its own fixed table: the same ids, the same targets, nothing built from the page's text.
+  const commands = read('src-tauri/src/commands.rs');
+  const table = commands.slice(commands.indexOf('pub fn open_tool'), commands.indexOf('Choose a Windows page from the explanation.'));
+  const arms = [...table.matchAll(/"([a-z-]+)" => ui::\w+\("([^"]+)"\)/g)].map(m => [m[1], m[2]]).sort();
+  assert.deepEqual(arms, Object.entries(require('../ui/space-explainer').TOOLS).map(([id, t]) => [id, t.uri || t.exe]).sort());
+  assert.match(read('ui/bridge.js'), /driveExplainer\.signature\(id\)\?\.steps\[step\]\?\.command/);
 });
