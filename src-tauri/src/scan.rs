@@ -1,7 +1,7 @@
 //! Running a scan: the engine runs in-process on its own thread, and every message it produces is shaped for the page
 //! (applications merged in, file identities stamped on the final rows) and sent as an event.
 use crate::paths::{directory_in, resolve, within};
-use crate::state::{tree_paths, App, FileRec, Ident, Job};
+use crate::state::{tree_paths, App, FileRec, Ident};
 use crate::winfs;
 use drivescope_scan::engine::{self, Controls, Request};
 use serde_json::{json, Map, Value};
@@ -102,14 +102,14 @@ fn list<'a>(v: &'a Value, k: &str) -> &'a [Value] {
 }
 
 /// Starts a scan; returns as soon as the engine thread is running. Progress arrives as `progress` events.
-pub fn start(app: AppHandle, state: Arc<App>, config: Value) -> Result<Value, String> {
+pub fn start(app: AppHandle, state: Arc<App>, config: Value, job: u64) -> Result<Value, String> {
     let controls = Arc::new(Controls::default());
     {
         let mut g = state.lock();
         if g.active.is_some() || g.busy {
             return Err("A scan or cleanup is already running.".into());
         }
-        g.active = Some(Job { controls: controls.clone(), scan: true });
+        g.begin(&controls, true, job);
     }
     let fail = |e: String| {
         state.lock().active = None;
@@ -213,7 +213,7 @@ pub fn start(app: AppHandle, state: Arc<App>, config: Value) -> Result<Value, St
 }
 
 /// Scans one folder of the current scan on its own (the exact list of everything in it).
-pub fn browse(app: AppHandle, state: Arc<App>, p: Value) -> Result<Value, String> {
+pub fn browse(app: AppHandle, state: Arc<App>, p: Value, job: u64) -> Result<Value, String> {
     let controls = Arc::new(Controls::default());
     let (scope_root, exclusions) = {
         let mut g = state.lock();
@@ -227,7 +227,7 @@ pub fn browse(app: AppHandle, state: Arc<App>, p: Value) -> Result<Value, String
         if !known {
             return Err("Choose a folder from the current scan.".into());
         }
-        g.active = Some(Job { controls: controls.clone(), scan: false });
+        g.begin(&controls, false, job);
         (snap_scope, snapshot["exclusions"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect::<Vec<_>>()).unwrap_or_default())
     };
     let guard = ActiveGuard(state.clone());

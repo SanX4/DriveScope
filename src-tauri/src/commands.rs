@@ -97,20 +97,22 @@ pub async fn save_exclusions(state: S<'_>, config: Value) -> R<Value> {
 }
 
 #[tauri::command]
-pub async fn start(app: AppHandle, state: S<'_>, config: Value) -> R<Value> {
+pub async fn start(app: AppHandle, state: S<'_>, config: Value, job: Option<u64>) -> R<Value> {
     let state = state.inner().clone();
-    blocking(move || scan::start(app, state, config)).await
+    blocking(move || scan::start(app, state, config, job.unwrap_or(0))).await
 }
 
 #[tauri::command]
-pub async fn browse(app: AppHandle, state: S<'_>, path: Value) -> R<Value> {
+pub async fn browse(app: AppHandle, state: S<'_>, path: Value, job: Option<u64>) -> R<Value> {
     let state = state.inner().clone();
-    blocking(move || scan::browse(app, state, path)).await
+    blocking(move || scan::browse(app, state, path, job.unwrap_or(0))).await
 }
 
 #[tauri::command]
-pub fn cancel(state: S<'_>) {
-    if let Some(job) = &state.lock().active {
+pub fn cancel(state: S<'_>, job: Option<u64>) {
+    let mut g = state.lock();
+    g.cancelled_job = g.cancelled_job.max(job.unwrap_or(0));
+    if let Some(job) = &g.active {
         job.controls.cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 }
