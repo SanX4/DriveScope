@@ -43,7 +43,7 @@ function render(box, data, open, {format, copy, openTool, reveal, toggled}) {
     });
     body.append(steps);
     // Where it is: one place is a single button; several stay folded away until asked for.
-    if (g.count === 1) {const where = el('div', 'finding-where'); where.append(revealButton(g.locations[0], reveal)); body.append(where);}
+    if (g.count === 1) {const l = g.locations[0], where = el('div', 'finding-where'), path = el('span', 'place-path', l.path); path.title = l.path; where.append(path, revealButton(l, reveal)); body.append(where);}
     else {
       const more = el('details', 'finding-places'); more.append(el('summary', '', `Show ${g.count.toLocaleString()} places`));
       const list = el('ul');

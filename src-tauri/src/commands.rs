@@ -209,8 +209,8 @@ fn trash_files(app: AppHandle, state: Arc<App>, paths: Value) -> R<Value> {
     }
     let shown = ordered.iter().take(5).cloned().collect::<Vec<_>>().join("\n");
     let text = format!("{}\n\n{shown}{}", detail.join("\n"), if n > 5 { "\n…" } else { "" });
-    let message = format!("Move {n} selected file{} to Recycle Bin?", if n == 1 { "" } else { "s" });
-    if !ui::confirm_move(&app, "Move selected files to Recycle Bin?", &message, &text) {
+    let message = format!("Move {n} selected file{} to the Recycle Bin?", if n == 1 { "" } else { "s" });
+    if !ui::confirm_move(&app, "Move selected files to the Recycle Bin?", &message, &text) {
         return Ok(json!({"cancelled": true, "removed": [], "failed": []}));
     }
     let root = state.lock().snapshot.as_ref().and_then(|s| s["drive"].as_str().map(str::to_owned)).unwrap_or_else(|| items[0].path.chars().take(3).collect());

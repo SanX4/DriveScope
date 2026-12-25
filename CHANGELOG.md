@@ -4,6 +4,36 @@ User-facing notes. Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+A pass over the whole interface: bugs, layout, colour and wording. The scan, the figures and the Recycle Bin rules are
+unchanged.
+
+### Fixed
+
+- While a scan ran, the list said "No scan results". It now says it is scanning.
+- The progress bar stops while a scan is paused, and a failed scan no longer shows the previous scan's time.
+- After a cleanup inside a folder, the remaining files are no longer labelled "Partial contents".
+- A notice no longer covers **Move to Recycle Bin**.
+- The Map tab without a folder map showed a large empty box with its explanation off screen.
+- After a Quick or stopped scan, **File types** uses the full width of its card.
+- "Inferred path" was cut off in the size column, and the size heading had no arrow when sorted smallest first.
+- Counts read correctly for one item ("1 file", "1 link").
+- In Windows contrast themes the drive, file type and history bars stay visible, and pressed buttons are marked.
+- Keyboard focus is visible on expandable rows and is not hidden under the sticky header.
+
+### Changed
+
+- Capacity and privacy are each said once, so the figures start higher on the page. Free space is the largest figure.
+- The bar that stays on screen while you scroll holds only the tabs and filters, and is much shorter.
+- The result of a cleanup appears directly under the list, and the bar under the list appears only where it has an
+  action.
+- **Stop scan** is no longer styled like **Scan drive**. With a folder chosen the button says **Scan folder**.
+- One type and spacing scale, with no text under 11 px, and aligned card and table edges.
+- Plainer wording: "Over 200 MB" and "10 MB or more" in the size filter, "Free space", "could not be read",
+  **Open Installed apps**. The reasons under "Where the space went" are a list.
+- The **Explained** tag on a row is no longer green, which means "Safe to clear". The hibernation file is marked
+  "Windows can clear it".
+- The maps explain the dashed edge when one is shown.
+
 ## [1.7.0] - 2026-12-19
 
 Minor release: the same app in a much smaller package. Settings, exclusions and scan history are read as before.
