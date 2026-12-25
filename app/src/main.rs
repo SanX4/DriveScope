@@ -3,22 +3,44 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod chart;
+mod explain;
+mod facts;
 mod format;
+mod history;
+mod rows;
 mod sunburst;
 mod tree;
-// Shared with the Tauri app, unchanged.
-#[allow(dead_code)]
-#[path = "../../src-tauri/src/drives.rs"]
-mod drives;
-#[allow(dead_code)]
-#[path = "../../src-tauri/src/paths.rs"]
-mod paths;
-#[allow(dead_code)]
-#[path = "../../src-tauri/src/settings.rs"]
-mod settings;
-#[allow(dead_code)]
-#[path = "../../src-tauri/src/winfs.rs"]
-mod winfs;
+mod treemap;
+#[cfg(test)]
+mod vectors;
+mod when;
+
+/// Shared with the Tauri window, unchanged: everything that touches the disk or Windows, and every safety rule.
+macro_rules! shared {
+    ($($(#[$on:meta])* $name:ident $file:literal),* $(,)?) => {$(
+        $(#[$on])*
+        #[allow(dead_code)]
+        #[path = $file]
+        mod $name;
+    )*};
+}
+shared! {
+    actions "../../src-tauri/src/actions.rs",
+    apps "../../src-tauri/src/apps.rs",
+    bin "../../src-tauri/src/bin.rs",
+    drives "../../src-tauri/src/drives.rs",
+    #[cfg(feature = "verify-hooks")] hooks "../../src-tauri/src/hooks.rs",
+    journal "../../src-tauri/src/journal.rs",
+    paths "../../src-tauri/src/paths.rs",
+    protect "../../src-tauri/src/protect.rs",
+    report "../../src-tauri/src/report.rs",
+    safety "../../src-tauri/src/safety.rs",
+    scan "../../src-tauri/src/scan.rs",
+    settings "../../src-tauri/src/settings.rs",
+    shell "../../src-tauri/src/shell.rs",
+    state "../../src-tauri/src/state.rs",
+    winfs "../../src-tauri/src/winfs.rs",
+}
 
 use chart::{Frame, Lens};
 use drivescope_scan::engine::{self, Controls, Request};
@@ -86,13 +108,13 @@ struct View {
     run: u64,
 }
 
-struct App {
+struct Window {
     ui: slint::Weak<Main>,
     view: RefCell<View>,
     timer: Timer,
     still: Cell<bool>,
 }
-thread_local!(static APP: RefCell<Option<Rc<App>>> = const { RefCell::new(None) });
+thread_local!(static APP: RefCell<Option<Rc<Window>>> = const { RefCell::new(None) });
 
 fn colour(c: chart::Rgb) -> slint::Color {
     slint::Color::from_rgb_u8(c[0], c[1], c[2])
@@ -108,7 +130,7 @@ fn animations_on() -> bool {
     on != 0
 }
 
-impl App {
+impl Window {
     fn ui(&self) -> Main {
         self.ui.unwrap()
     }
@@ -612,7 +634,7 @@ fn dress(ui: &Main) -> bool {
 
 fn main() -> Result<(), slint::PlatformError> {
     let ui = Main::new()?;
-    let app = Rc::new(App { ui: ui.as_weak(), view: RefCell::default(), timer: Timer::default(), still: Cell::new(!animations_on()) });
+    let app = Rc::new(Window { ui: ui.as_weak(), view: RefCell::default(), timer: Timer::default(), still: Cell::new(!animations_on()) });
     APP.with(|a| *a.borrow_mut() = Some(app.clone()));
 
     macro_rules! on {
