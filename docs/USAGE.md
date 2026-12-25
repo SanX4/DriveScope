@@ -33,7 +33,7 @@ The **Explained** tab picks out well-known space users among the scan results, f
 
 The **Applications** tab lists desktop and Store apps installed on the selected drive. A size can be an estimate from Windows, a measurement from a Full scan, or unknown, and the list says which. Apps that share a folder can have overlapping sizes. If an app's install folder no longer exists, the entry says **Folder not found**.
 
-To remove an app, select **Manage applications** and use the Windows uninstaller. The **Drivers** tab lists driver packages for review. It is not a full list of the drivers on your PC.
+To remove an app, select **Open Installed apps** and use the Windows uninstaller. The **Drivers** tab lists driver packages for review. It is not a full list of the drivers on your PC.
 
 ## 6. See what changed since the last scan
 
