@@ -9,7 +9,6 @@ use std::collections::{HashMap, HashSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{mpsc, Arc};
-use tauri::{AppHandle, Emitter};
 
 const LIMIT: u64 = 2000;
 
@@ -101,8 +100,9 @@ fn list<'a>(v: &'a Value, k: &str) -> &'a [Value] {
     v[k].as_array().map(Vec::as_slice).unwrap_or(&[])
 }
 
-/// Starts a scan; returns as soon as the engine thread is running. Progress arrives as `progress` events.
-pub fn start(app: AppHandle, state: Arc<App>, config: Value, job: u64) -> Result<Value, String> {
+/// Starts a scan; returns as soon as the engine thread is running. Progress goes to `emit` as `progress` messages;
+/// it answers false when the window is gone, which stops the scan.
+pub fn start(emit: impl Fn(&str, &Value) -> bool + Send + 'static, state: Arc<App>, config: Value, job: u64) -> Result<Value, String> {
     let controls = Arc::new(Controls::default());
     {
         let mut g = state.lock();
@@ -199,13 +199,13 @@ pub fn start(app: AppHandle, state: Arc<App>, config: Value, job: u64) -> Result
                     finished.set(true);
                     state.lock().active = None;
                 }
-                app.emit("progress", &data).is_ok()
+                emit("progress", &data)
             };
             let result = catch_unwind(AssertUnwindSafe(|| engine::run_with(req, controls.clone(), sink)));
             if !finished.get() {
                 state.lock().active = None;
                 let why = if result.is_err() { "The scanner stopped unexpectedly." } else { "The scanner ended without a result." };
-                let _ = app.emit("progress", json!({"error": why, "done": true, "engine": "native"}));
+                emit("progress", &json!({"error": why, "done": true, "engine": "native"}));
             }
         })
         .map_err(|e| format!("Could not start the scan: {e}"))?;
@@ -213,7 +213,7 @@ pub fn start(app: AppHandle, state: Arc<App>, config: Value, job: u64) -> Result
 }
 
 /// Scans one folder of the current scan on its own (the exact list of everything in it).
-pub fn browse(app: AppHandle, state: Arc<App>, p: Value, job: u64) -> Result<Value, String> {
+pub fn browse(emit: impl Fn(&str, &Value) -> bool + Send + 'static, state: Arc<App>, p: Value, job: u64) -> Result<Value, String> {
     let controls = Arc::new(Controls::default());
     let (scope_root, exclusions) = {
         let mut g = state.lock();
@@ -248,7 +248,7 @@ pub fn browse(app: AppHandle, state: Arc<App>, p: Value, job: u64) -> Result<Val
                 if data["done"] == true {
                     tx.send(data).is_ok()
                 } else {
-                    let _ = app.emit("browse-progress", json!({"current": data["current"], "files": data["files"]}));
+                    emit("browse-progress", &json!({"current": data["current"], "files": data["files"]}));
                     true
                 }
             };
