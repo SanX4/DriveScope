@@ -1,6 +1,7 @@
 //! Draws the round chart (the drive's gauge, or the sunburst map) into an image. No window code here.
 use crate::sunburst::{Arc, Radii, TAU};
 use crate::tree::Kind;
+use crate::treemap::Rect;
 use tiny_skia::{Color, FillRule, LineCap, Paint, Path, PathBuilder, Pixmap, Stroke, StrokeDash, Transform};
 
 pub type Rgb = [u8; 3];
@@ -8,6 +9,7 @@ pub type Rgb = [u8; 3];
 pub const HUES: [Rgb; 6] = [[72, 122, 222], [46, 148, 142], [128, 104, 208], [184, 98, 142], [182, 142, 62], [82, 152, 98]];
 const SHADE: [f32; 4] = [1.0, 0.76, 0.58, 0.45];
 const TRACK: Rgb = [30, 32, 36];
+const GAUGE: Rgb = [90, 138, 232];
 const ACCENT: Rgb = [169, 201, 255];
 
 pub fn hue(kind: Kind, branch: usize) -> Rgb {
@@ -17,6 +19,16 @@ pub fn hue(kind: Kind, branch: usize) -> Rgb {
         Kind::Files => [84, 88, 98],
         Kind::Rest | Kind::More => [56, 59, 66],
     }
+}
+
+/// The system's colours while a high-contrast theme is on: shapes are then outlines, never told apart by colour.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Contrast {
+    pub back: Rgb,
+    pub text: Rgb,
+    pub high: Rgb,
+    pub high_text: Rgb,
+    pub dim: Rgb,
 }
 
 fn paint(c: Rgb, alpha: f32) -> Paint<'static> {
@@ -32,6 +44,7 @@ pub struct Frame {
     pub cy: f64,
     pub r: Radii,
     pub scale: f64,
+    pub contrast: Option<Contrast>,
 }
 
 fn line_arc(b: &mut PathBuilder, f: &Frame, radius: f64, from: f64, to: f64, first: bool) {
@@ -72,11 +85,12 @@ fn segment(f: &Frame, inner: f64, outer: f64, a0: f64, a1: f64, gap: f64) -> Opt
 }
 
 /// The drive as a ring: `share` of it filled.
-pub fn gauge(pm: &mut Pixmap, f: &Frame, share: f64, colour: Rgb) {
+pub fn gauge(pm: &mut Pixmap, f: &Frame, share: f64) {
+    let (track, colour) = f.contrast.map_or((TRACK, GAUGE), |c| (c.dim, c.high));
     let outer = f.r.outer * 0.86;
     let inner = outer - 12.0 * f.scale;
     if let Some(p) = segment(f, inner, outer, 0.0, TAU, 0.0) {
-        pm.fill_path(&p, &paint(TRACK, 1.0), FillRule::Winding, Transform::identity(), None);
+        pm.fill_path(&p, &paint(track, 1.0), FillRule::Winding, Transform::identity(), None);
     }
     if let Some(p) = segment(f, inner, outer, 0.0, TAU * share.clamp(0.0, 1.0), 0.0) {
         pm.fill_path(&p, &paint(colour, 1.0), FillRule::Winding, Transform::identity(), None);
@@ -144,7 +158,71 @@ pub fn map(pm: &mut Pixmap, f: &Frame, arcs: &[Arc], lens: Lens, alpha: f32, lit
     }
     if let Some(a) = focus.and_then(|i| arcs.get(i)) {
         if let Some(p) = segment(f, f.r.inner(a.ring as f64), f.r.inner(a.ring as f64 + 1.0), a.start, a.end, gap) {
-            pm.stroke_path(&p, &paint(ACCENT, 1.0), &Stroke { width: 2.4 * f.scale as f32, ..Stroke::default() }, Transform::identity(), None);
+            pm.stroke_path(&p, &paint(f.contrast.map_or(ACCENT, |c| c.high), 1.0), &Stroke { width: 2.4 * f.scale as f32, ..Stroke::default() }, Transform::identity(), None);
+        }
+    }
+}
+fn outline(pm: &mut Pixmap, f: &Frame, path: &Path, c: Contrast, alpha: f32, lit: bool) {
+    let (colour, width) = if lit { (c.high, 3.0) } else { (c.text, 1.0) };
+    pm.fill_path(path, &paint(c.back, alpha), FillRule::Winding, Transform::identity(), None);
+    pm.stroke_path(path, &paint(colour, alpha), &Stroke { width: width * f.scale as f32, ..Stroke::default() }, Transform::identity(), None);
+}
+/// The edge of a folder that was not fully read.
+fn dotted(pm: &mut Pixmap, f: &Frame, path: &Path, alpha: f32) {
+    let s = f.scale as f32;
+    let stroke = Stroke { width: 1.4 * s, line_cap: LineCap::Butt, dash: StrokeDash::new(vec![3.0 * s, 3.0 * s], 0.0), ..Stroke::default() };
+    let (colour, strength) = f.contrast.map_or(([255, 255, 255], 0.32), |c| (c.text, 1.0));
+    pm.stroke_path(path, &paint(colour, strength * alpha), &stroke, Transform::identity(), None);
+}
+
+fn rounded(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<Path> {
+    let r = r.min(w / 2.0).min(h / 2.0);
+    let mut b = PathBuilder::new();
+    b.move_to(x + r, y);
+    b.line_to(x + w - r, y);
+    b.quad_to(x + w, y, x + w, y + r);
+    b.line_to(x + w, y + h - r);
+    b.quad_to(x + w, y + h, x + w - r, y + h);
+    b.line_to(x + r, y + h);
+    b.quad_to(x, y + h, x, y + h - r);
+    b.line_to(x, y + r);
+    b.quad_to(x, y, x + r, y);
+    b.close();
+    b.finish()
+}
+/// Draws the treemap. `rects` belong to `arcs`, in window units; `place` moves them while a folder opens or closes.
+pub fn tiles(pm: &mut Pixmap, f: &Frame, arcs: &[Arc], rects: &[Rect], place: impl Fn(Rect) -> Rect, alpha: f32, lit: Option<usize>, focus: Option<usize>) {
+    let gap = (2.0 * f.scale).round();
+    for (i, (a, r)) in arcs.iter().zip(rects).enumerate() {
+        if !r.shown() {
+            continue;
+        }
+        let r = place(*r);
+        // Whole pixels, so every gap is equally sharp.
+        let (x, y) = ((r.x * f.scale).round(), (r.y * f.scale).round());
+        let (w, h) = (((r.x + r.w) * f.scale).round() - x - gap, ((r.y + r.h) * f.scale).round() - y - gap);
+        if w < 1.0 || h < 1.0 {
+            continue;
+        }
+        let round = 5.0 * f.scale as f32;
+        let Some(path) = rounded(x as f32, y as f32, w as f32, h as f32, round) else { continue };
+        if let Some(c) = f.contrast {
+            outline(pm, f, &path, c, alpha, lit == Some(i));
+        } else {
+            let shade = if lit == Some(i) { 0.98 } else { 0.74 };
+            pm.fill_path(&path, &paint(hue(a.tile.kind, a.branch).map(|c| (c as f32 * shade) as u8), alpha), FillRule::Winding, Transform::identity(), None);
+        }
+        let inset = 3.0 * f.scale as f32;
+        if a.tile.partial && w as f32 > 3.0 * inset && h as f32 > 3.0 * inset {
+            if let Some(p) = rounded(x as f32 + inset, y as f32 + inset, w as f32 - 2.0 * inset, h as f32 - 2.0 * inset, round - 2.0) {
+                dotted(pm, f, &p, alpha);
+            }
+        }
+        if focus == Some(i) {
+            let half = 1.4 * f.scale as f32;
+            if let Some(p) = rounded(x as f32 + half, y as f32 + half, w as f32 - 2.0 * half, h as f32 - 2.0 * half, round) {
+                pm.stroke_path(&p, &paint(f.contrast.map_or(ACCENT, |c| c.high), 1.0), &Stroke { width: 2.0 * half, ..Stroke::default() }, Transform::identity(), None);
+            }
         }
     }
 }

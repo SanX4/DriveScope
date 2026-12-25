@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [build-dependencies]
 slint-build = { version = "1.19.1", default-features = false, features = ["compat-1-18"] }
+embed-resource = "3"
 
 [dependencies]
 drivescope-scan = { path = "../native/drivescope-scan" }
@@ -19,9 +20,9 @@ serde_json = "1"
 trash = "5"
 regex-lite = "0.1"
 # The folder and save dialogs (Windows' own).
-rfd = { version = "0.18", default-features = false }
 # The software renderer needs no GPU context, which keeps the idle memory small.
 slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "compat-1-18", "backend-winit", "renderer-software", "accessibility", "raw-window-handle-06"] }
+rfd = { version = "0.18", default-features = false }
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
 raw-window-handle = "0.6"
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_DataExchange", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_Memory", "Win32_System_Threading", "Win32_System_Time", "Win32_UI_Accessibility", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

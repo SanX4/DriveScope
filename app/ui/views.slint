@@ -1,0 +1,489 @@
+// The views behind the tabs other than the map: the lists, the overview and the explained findings.
+import { T, Icon, Ring, Button, IconButton, Choice, Check, Search, Scroll, Heading, Note } from "widgets.slint";
+
+export struct Line {
+    name: string, path: string, date: string, tags: string, gone: bool, kind: string, kind-more: string, size: string, size-more: string,
+    icon: int, checkable: bool, checked: bool, opens: bool, folder: bool, explained: string, about: string, spoken: string,
+}
+export struct Fact { label: string, value: string, warn: bool }
+export struct TypeLine { name: string, amount: string, share: float, rest: bool, about: string }
+export struct ChangeLine { name: string, amount: string, share: float, grew: bool, bound: bool, partial: bool, about: string }
+export struct PastLine { at: string, now: bool, kind: string, amount: string, used: float, about: string }
+export struct StepLine { text: string, command: string, copied: bool, tool: string }
+export struct PlaceLine { path: string, size: string, does: string }
+export struct FindingLine {
+    title: string, size: string, badge: string, advice: string, open: bool, what: string, hint: string, steps: [StepLine],
+    count: int, places-title: string, places-open: bool, places: [PlaceLine], more: string,
+}
+
+component Tag inherits Rectangle {
+    in property <string> text;
+    in property <color> colour: T.text-2;
+    height: 18px; border-radius: 5px; border-width: 1px; border-color: T.line;
+    HorizontalLayout { padding-left: 6px; padding-right: 6px; Text { text: root.text; color: root.colour; font-size: 11px; vertical-alignment: center; accessible-role: none; } }
+}
+
+// A name that can be clicked or reached with the keyboard.
+component Link inherits Rectangle {
+    in property <string> text;
+    in property <string> spoken;
+    in property <bool> enabled;
+    in property <bool> strong: true;
+    callback clicked();
+    callback hovered(bool);
+    height: 20px;
+    accessible-role: button; accessible-label: spoken; accessible-enabled: enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    words := Text { text: root.text; color: touch.has-hover && root.enabled ? T.accent : T.text; font-size: 13px; font-weight: root.strong ? 600 : 400; overflow: elide; width: 100%; height: 100%; vertical-alignment: center; accessible-role: none; }
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => { if e.text == Key.Return || e.text == " " { root.clicked(); return accept; } return reject; }
+        changed has-focus => { root.hovered(self.has-focus); }
+    }
+    touch := TouchArea { width: min(root.width, words.preferred-width); mouse-cursor: root.enabled ? pointer : default; clicked => { if root.enabled { root.clicked(); } } }
+    Ring { on: keys.has-focus; r: 4px; out: 2px; }
+}
+
+component LineRow inherits Rectangle {
+    in property <Line> line;
+    in property <bool> checks;
+    in property <bool> wide;
+    in property <bool> busy;
+    callback toggled(bool);
+    callback open();
+    callback folder();
+    callback explain();
+    callback hint(string);
+    property <length> before: checks ? 38px : 12px;
+    property <length> after: wide ? 292px : 150px;
+    height: 54px; border-radius: 9px;
+    background: line.checked ? T.raised-2 : over.has-hover ? T.raised : transparent;
+    over := TouchArea { changed has-hover => { root.hint(self.has-hover ? root.line.about : ""); } }
+    if root.checks: Check { x: 2px; y: 11px; checked: root.line.checked; enabled: root.line.checkable && !root.busy; spoken: "Select " + root.line.name; toggled(on) => { root.toggled(on); } }
+    Icon { x: root.before; y: 18px; source: root.line.icon == 0 ? @image-url("icons/file.svg") : root.line.icon == 1 ? @image-url("icons/folder.svg") : @image-url("icons/app.svg"); colour: T.text-3; }
+    names := Rectangle {
+        x: root.before + 28px; width: root.width - root.before - 28px - root.after;
+        HorizontalLayout {
+            y: 7px; height: 20px; spacing: 6px; alignment: stretch;
+            Link { text: root.line.name; spoken: root.line.spoken; enabled: root.line.opens; horizontal-stretch: 0; max-width: self.preferred-width; preferred-width: measure.preferred-width; min-width: 40px; clicked => { root.open(); } hovered(on) => { root.hint(on ? root.line.about : ""); } }
+            if root.line.gone: Tag { text: "Folder not found"; colour: T.warn; }
+            if root.line.tags != "": Tag { text: root.line.tags; }
+            if root.line.explained != "": Rectangle {
+                width: 66px; height: 18px; border-radius: 5px; background: peek.has-hover ? T.raised-2 : transparent; border-width: 1px; border-color: T.accent.with-alpha(0.45);
+                accessible-role: button; accessible-label: "Explained: " + root.line.explained;
+                accessible-action-default => { root.explain(); }
+                Text { text: "Explained"; color: T.accent; font-size: 11px; accessible-role: none; }
+                tag-keys := FocusScope { key-pressed(e) => { if e.text == Key.Return || e.text == " " { root.explain(); return accept; } return reject; } }
+                peek := TouchArea { mouse-cursor: pointer; clicked => { root.explain(); } }
+                Ring { on: tag-keys.has-focus; r: 5px; out: 1px; }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        measure := Text { visible: false; text: root.line.name; font-size: 13px; font-weight: 600; accessible-role: none; }
+        Text { x: 0; y: 28px; width: 100%; height: 18px; text: root.line.date == "" ? root.line.path : root.line.path + "  ·  " + root.line.date; color: T.text-3; font-size: 12px; overflow: elide; accessible-role: none; }
+    }
+    if root.wide: Text { x: root.width - 284px; y: root.line.kind-more == "" ? 18px : 8px; width: 128px; text: root.line.kind; color: T.text-2; font-size: 12px; overflow: elide; }
+    if root.wide && root.line.kind-more != "": Text { x: root.width - 284px; y: 28px; width: 128px; text: root.line.kind-more; color: T.text-3; font-size: 11px; overflow: elide; }
+    Text { x: root.width - 148px; y: root.line.size-more == "" ? 17px : 8px; width: 100px; text: root.line.size; color: T.text; font-size: 13px; font-weight: 600; horizontal-alignment: right; overflow: elide; }
+    if root.line.size-more != "": Text { x: root.width - 148px; y: 28px; width: 100px; text: root.line.size-more; color: T.text-3; font-size: 11px; horizontal-alignment: right; overflow: elide; }
+    if root.line.folder: IconButton { x: root.width - 40px; y: 11px; icon: @image-url("icons/folder.svg"); spoken: "Open folder for " + root.line.name; clicked => { root.folder(); } hovered(on) => { root.hint(on ? "Open in Explorer: " + root.line.path : ""); } }
+}
+
+export component Lists {
+    in property <[Line]> lines;
+    in property <bool> checks;
+    in property <bool> busy;
+    in property <bool> files;
+    in property <bool> dated;
+    in property <bool> fixed-size;
+    in-out property <string> query;
+    in property <string> search-hint;
+    in property <int> kind;
+    in property <int> least;
+    in property <int> age;
+    in property <int> sort;
+    in property <string> note;
+    in property <string> place;
+    in property <string> place-about;
+    in property <bool> can-review;
+    in property <bool> can-explore;
+    in property <bool> can-export;
+    in property <string> export-text;
+    in property <string> kind-head;
+    in property <string> size-head: "Size";
+    in property <string> empty-title;
+    in property <string> empty-text;
+    in property <string> page-text;
+    in property <bool> pages;
+    in property <bool> has-before;
+    in property <bool> has-after;
+    in property <int> page-checked;    // 0 none, 1 some, 2 all
+    in property <bool> page-checkable;
+    in property <string> chosen;
+    in property <bool> any-chosen;
+    in property <bool> manage;
+    in-out property <length> top <=> scroll.top;
+    callback searched(string);
+    callback set-kind(int);
+    callback set-least(int);
+    callback set-age(int);
+    callback set-sort(int);
+    callback toggled(int, bool);
+    callback open(int);
+    callback folder(int);
+    callback explain(int);
+    callback hint(string);
+    callback turn(int);
+    callback check-page(bool);
+    callback reveal-place();
+    callback review();
+    callback explore();
+    callback export();
+    callback trash();
+    callback manage-apps();
+
+    property <bool> wide: root.width > 700px;
+    property <length> gap: 8px;
+    property <int> shown: 2 + (files ? 1 : 0) + (dated ? 1 : 0);
+    property <length> each: wide ? 136px : (root.width - (shown - 1) * gap) / shown;
+    property <length> first: wide ? root.width - shown * (each + gap) + gap : 0px;
+    property <length> tools-y: wide ? 0px : 42px;
+    VerticalLayout {
+        spacing: 10px;
+        Rectangle {
+            height: root.wide ? 34px : 76px;
+            Search { x: 0; y: 0; width: root.wide ? root.first - root.gap : root.width; text <=> root.query; hint: root.search-hint; edited(t) => { root.searched(t); } }
+            if root.files: Choice { x: root.first; y: root.tools-y; width: root.each; spoken: "Filter by file type"; options: ["All types", "Video", "Archives", "Images", "Audio", "Other"]; index: root.kind; picked(i) => { root.set-kind(i); } }
+            Choice { x: root.first + (root.files ? root.each + root.gap : 0px); y: root.tools-y; width: root.each; spoken: "Minimum size"; enabled: !root.fixed-size; options: ["All sizes", "10 MB or more", "100 MB or more", "Over 200 MB", "1 GB or more"]; index: root.fixed-size ? 0 : root.least; picked(i) => { root.set-least(i); } }
+            if root.dated: Choice { x: root.first + (root.shown - 2) * (root.each + root.gap); y: root.tools-y; width: root.each; spoken: "Filter by modification date"; options: ["Any time", "Older than 6 months", "Older than 12 months"]; index: root.age; picked(i) => { root.set-age(i); } }
+            Choice {
+                x: root.first + (root.shown - 1) * (root.each + root.gap); y: root.tools-y; width: root.each; spoken: "Sort results"; index: root.sort; picked(i) => { root.set-sort(i); }
+                options: root.dated ? ["Largest first", "Smallest first", "Name A–Z", "Name Z–A", "Oldest modified first", "Newest modified first"] : ["Largest first", "Smallest first", "Name A–Z", "Name Z–A"];
+            }
+        }
+        if root.place != "": HorizontalLayout {
+            spacing: 8px;
+            VerticalLayout {
+                alignment: center; horizontal-stretch: 1; spacing: 2px;
+                Text { text: root.place; color: T.text; font-size: 14px; font-weight: 600; overflow: elide; }
+                Text { text: root.place-about; color: T.text-2; font-size: 12px; wrap: word-wrap; }
+            }
+            VerticalLayout { alignment: center; HorizontalLayout {
+                spacing: 8px;
+                Button { text: "Open in Explorer"; enabled: !root.busy; clicked => { root.reveal-place(); } }
+                if root.can-review: Button { text: root.wide ? "Review every file here" : "Review files"; spoken: "Review every file here"; enabled: !root.busy; clicked => { root.review(); } }
+            } }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Note { text: root.note; horizontal-stretch: 1; vertical-alignment: center; }
+            if root.can-explore: VerticalLayout { alignment: center; Button { text: "Explore scan folder"; enabled: !root.busy; clicked => { root.explore(); } } }
+        }
+        if root.lines.length > 0: Rectangle {
+            height: 30px;
+            Rectangle { y: parent.height - 1px; height: 1px; background: T.line; }
+            if root.checks: Check { x: 2px; y: -2px; checked: root.page-checked == 2; part: root.page-checked == 1; enabled: root.page-checkable && !root.busy; spoken: "Select visible files"; toggled(on) => { root.check-page(on); } }
+            Text { x: root.checks ? 66px : 40px; height: 26px; text: "Name / location"; color: T.text-3; font-size: 12px; vertical-alignment: center; }
+            if root.wide: Text { x: parent.width - 284px; height: 26px; text: root.kind-head; color: T.text-3; font-size: 12px; vertical-alignment: center; }
+            Text { x: parent.width - 148px; width: 100px; height: 26px; text: root.size-head; color: T.text-3; font-size: 12px; horizontal-alignment: right; vertical-alignment: center; }
+        }
+        scroll := Scroll {
+            vertical-stretch: 1; min-height: 120px;
+            accessible-role: list; accessible-label: "Results";
+            for l[i] in root.lines: LineRow {
+                line: l; checks: root.checks; wide: root.wide; busy: root.busy;
+                toggled(on) => { root.toggled(i, on); }
+                open => { root.open(i); }
+                folder => { root.folder(i); }
+                explain => { root.explain(i); }
+                hint(t) => { root.hint(t); }
+            }
+            if root.lines.length == 0: VerticalLayout {
+                padding-top: 60px; spacing: 6px;
+                Text { text: root.empty-title; color: T.text; font-size: 16px; font-weight: 600; horizontal-alignment: center; }
+                Text { text: root.empty-text; color: T.text-3; font-size: 13px; horizontal-alignment: center; wrap: word-wrap; }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            VerticalLayout {
+                alignment: center; horizontal-stretch: 1; spacing: 1px;
+                if root.chosen != "": Text { text: root.chosen; color: root.any-chosen ? T.text : T.text-2; font-size: 13px; font-weight: root.any-chosen ? 600 : 400; overflow: elide; }
+                Text { text: root.page-text; color: T.text-3; font-size: 12px; overflow: elide; }
+            }
+            if root.pages: IconButton { icon: @image-url("icons/left.svg"); spoken: "Previous page"; enabled: root.has-before; clicked => { root.turn(-1); } }
+            if root.pages: IconButton { icon: @image-url("icons/right.svg"); spoken: "Next page"; enabled: root.has-after; clicked => { root.turn(1); } }
+            if root.can-export: Button { text: root.export-text; enabled: !root.busy; clicked => { root.export(); } }
+            if root.checks: Button { text: "Move to Recycle Bin"; primary: root.any-chosen; enabled: root.any-chosen && !root.busy; clicked => { root.trash(); } }
+            if root.manage: Button { text: "Open Installed apps"; clicked => { root.manage-apps(); } }
+        }
+    }
+}
+
+component Card inherits Rectangle { border-radius: 14px; border-width: 1px; border-color: T.line; }
+component Metric inherits Card {
+    in property <string> label;
+    in property <string> value;
+    in property <string> about;
+    in property <float> share: -1;
+    horizontal-stretch: 1; min-width: 100px; preferred-width: 200px;
+    VerticalLayout {
+        padding: 16px; spacing: 3px; alignment: start;
+        Text { text: root.label; color: T.text-3; font-size: 12px; font-weight: 600; overflow: elide; }
+        Text { text: root.value; color: T.text; font-size: 23px; font-weight: 600; overflow: elide; }
+        Text { text: root.about; color: T.text-2; font-size: 12px; overflow: elide; }
+        if root.share >= 0: VerticalLayout { padding-top: 8px; bar := Rectangle { height: 5px; border-radius: 2.5px; background: T.track; Rectangle { x: 0; width: bar.width * root.share; border-radius: 2.5px; background: T.accent; animate width { duration: T.slow; easing: ease-out; } } } }
+    }
+}
+component Facts inherits VerticalLayout {
+    in property <[Fact]> facts;
+    spacing: 7px;
+    for f in root.facts: HorizontalLayout {
+        spacing: 12px;
+        accessible-role: text; accessible-label: f.label + ": " + f.value;
+        Text { text: f.label; color: T.text-2; font-size: 13px; horizontal-stretch: 1; wrap: word-wrap; accessible-role: none; }
+        Text { text: f.value; color: f.warn ? T.warn : T.text; font-size: 13px; font-weight: 600; horizontal-alignment: right; wrap: word-wrap; max-width: 300px; accessible-role: none; }
+    }
+}
+// A line of text that opens and closes what is under it.
+component Fold inherits Rectangle {
+    in property <string> text;
+    in property <bool> open;
+    callback clicked();
+    height: 28px;
+    accessible-role: button; accessible-label: text; accessible-expandable: true; accessible-expanded: open;
+    accessible-action-default => { root.clicked(); }
+    accessible-action-expand => { root.clicked(); }
+    Icon { x: 0; width: 14px; height: 14px; source: root.open ? @image-url("icons/down.svg") : @image-url("icons/right.svg"); colour: T.text-3; }
+    Text { x: 20px; height: 100%; text: root.text; color: touch.has-hover ? T.text : T.text-2; font-size: 13px; vertical-alignment: center; accessible-role: none; }
+    keys := FocusScope { key-pressed(e) => { if e.text == Key.Return || e.text == " " { root.clicked(); return accept; } return reject; } }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    Ring { on: keys.has-focus; r: 5px; out: 0px; }
+}
+component Change inherits Rectangle {
+    in property <ChangeLine> line;
+    in property <bool> drawn;
+    callback hint(string);
+    height: 26px;
+    accessible-role: text; accessible-label: line.about;
+    Text { x: 0; width: parent.width * 0.36; height: 100%; text: root.line.name; color: T.text; font-size: 13px; font-italic: root.line.partial; overflow: elide; vertical-alignment: center; accessible-role: none; }
+    bar := Rectangle {
+        x: parent.width * 0.38; width: parent.width * 0.36; height: 7px; border-radius: 3.5px; background: root.line.grew ? T.used : T.track; clip: true;
+        Rectangle {
+            x: root.line.grew ? parent.width - self.width : 0px; width: root.drawn ? max(3px, bar.width * root.line.share) : 0px;
+            background: root.line.grew ? T.grew : T.freed; opacity: root.line.bound ? 0.6 : 1;
+            animate width { duration: T.slow; easing: ease-out; }
+        }
+    }
+    Text { x: parent.width * 0.75; width: parent.width * 0.25; height: 100%; text: root.line.amount; color: root.line.grew ? T.grew : T.freed; font-size: 13px; font-weight: 600; horizontal-alignment: right; vertical-alignment: center; accessible-role: none; }
+    TouchArea { changed has-hover => { root.hint(self.has-hover ? root.line.about : ""); } }
+}
+component Past inherits Rectangle {
+    in property <PastLine> line;
+    in property <bool> drawn;
+    callback hint(string);
+    height: 44px;
+    accessible-role: text; accessible-label: line.about;
+    HorizontalLayout {
+        height: 24px; y: 2px; spacing: 8px;
+        Text { text: root.line.at; color: T.text; font-size: 13px; vertical-alignment: center; accessible-role: none; }
+        if root.line.now: VerticalLayout { alignment: center; Tag { text: "this scan"; } }
+        Text { text: root.line.kind; color: T.text-3; font-size: 12px; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; accessible-role: none; }
+        Text { text: root.line.amount; color: T.text-2; font-size: 12px; vertical-alignment: center; accessible-role: none; }
+    }
+    if root.line.used >= 0: bar := Rectangle {
+        y: 31px; height: 4px; border-radius: 2px; background: T.track;
+        Rectangle { x: 0; width: root.drawn ? bar.width * root.line.used : 0px; border-radius: 2px; background: T.used; animate width { duration: T.slow; easing: ease-out; } }
+    }
+    TouchArea { changed has-hover => { root.hint(self.has-hover ? root.line.about : ""); } }
+}
+
+export struct HistoryView {
+    shown: bool, since: bool, headline: string, way: int, bar: bool, bar-spoken: string, from: float, kept: float, added: float, freed: float, left: string, right: string,
+    changes-more: string, note: string, details: bool, fine: string, past-more: string, past-note: string, clear: string, can-clear: bool,
+}
+
+export component Overview {
+    in property <string> free;
+    in property <string> free-about;
+    in property <float> used;
+    in property <string> large;
+    in property <string> large-about;
+    in property <string> scanned;
+    in property <string> scanned-about;
+    in property <[Fact]> account;
+    in property <string> account-note;
+    in property <[string]> reasons;
+    in property <[TypeLine]> types;
+    in property <string> types-note;
+    in property <HistoryView> history;
+    in property <bool> drawn;
+    in property <[ChangeLine]> grew;
+    in property <[ChangeLine]> shrank;
+    in property <[Fact]> details;
+    in property <[PastLine]> past;
+    in property <bool> empty;
+    in-out property <bool> details-open;
+    callback hint(string);
+    callback more-changes();
+    callback more-past();
+    callback clear-history();
+    property <bool> wide: root.width > 760px;
+    property <length> half: wide ? (root.width - 14px - 14px) / 2 : root.width - 14px;
+    scroll := Scroll {
+        width: 100%; height: 100%;
+        VerticalLayout {
+            spacing: 14px; padding-right: 14px; padding-bottom: 8px;
+            HorizontalLayout {
+                spacing: 14px;
+                Metric { label: "Free space"; value: root.free; about: root.free-about; share: root.used; }
+                Metric { label: "Large files"; value: root.large; about: root.large-about; }
+                if root.wide: Metric { label: "Files scanned"; value: root.scanned; about: root.scanned-about; }
+            }
+            if !root.wide: Metric { label: "Files scanned"; value: root.scanned; about: root.scanned-about; }
+            if root.empty: VerticalLayout {
+                padding-top: 40px; spacing: 6px;
+                Text { text: "No scan results"; color: T.text; font-size: 16px; font-weight: 600; horizontal-alignment: center; }
+                Text { text: "After a scan this page shows where the space went, which file types use it and what changed since the last scan."; color: T.text-3; font-size: 13px; horizontal-alignment: center; wrap: word-wrap; }
+            }
+            // Side by side when there is room, otherwise one under the other.
+            pair := Rectangle {
+                property <bool> both: root.account.length > 0 && root.types.length > 0;
+                property <length> a: root.account.length > 0 ? space.preferred-height : 0px;
+                property <length> b: root.types.length > 0 ? kinds.preferred-height : 0px;
+                height: root.wide && both ? max(a, b) : a + b + (both ? 14px : 0px);
+                visible: root.account.length > 0 || root.types.length > 0;
+                space := Card {
+                    x: 0; y: 0; width: pair.both ? root.half : root.width - 14px; height: root.wide && pair.both ? pair.height : self.preferred-height; visible: root.account.length > 0;
+                    VerticalLayout {
+                        padding: 18px; spacing: 12px; alignment: start;
+                        Heading { text: "Where the space went"; }
+                        Facts { facts: root.account; }
+                        Note { text: root.account-note; }
+                        for r in root.reasons: Note { text: "•  " + r; color: T.text-2; }
+                    }
+                }
+                kinds := Card {
+                    x: root.wide && pair.both ? root.half + 14px : 0px; y: root.wide || !pair.both ? 0px : pair.a + 14px;
+                    width: pair.both ? root.half : root.width - 14px; height: root.wide && pair.both ? pair.height : self.preferred-height; visible: root.types.length > 0;
+                    VerticalLayout {
+                        padding: 18px; spacing: 10px; alignment: start;
+                        Heading { text: "File types"; }
+                        for t in root.types: Rectangle {
+                            height: 22px;
+                            accessible-role: text; accessible-label: t.name + ", " + t.amount;
+                            Text { x: 0; width: parent.width * 0.27; height: 100%; text: t.name; color: t.rest ? T.text-3 : T.text; font-size: 13px; overflow: elide; vertical-alignment: center; accessible-role: none; }
+                            line := Rectangle { x: parent.width * 0.29; width: parent.width * 0.38; height: 6px; border-radius: 3px; background: T.track; Rectangle { x: 0; width: max(3px, line.width * t.share); border-radius: 3px; background: t.rest ? T.used : T.accent; } }
+                            Text { x: parent.width * 0.68; width: parent.width * 0.32; height: 100%; text: t.amount; color: T.text-2; font-size: 12px; horizontal-alignment: right; vertical-alignment: center; accessible-role: none; }
+                            TouchArea { changed has-hover => { root.hint(self.has-hover ? t.about : ""); } }
+                        }
+                        Note { text: root.types-note; }
+                    }
+                }
+            }
+            if root.history.shown && root.history.since: Card {
+                VerticalLayout {
+                    padding: 18px; spacing: 12px; alignment: start;
+                    Heading { text: "Since the last scan"; }
+                    Text { text: root.history.headline; color: root.history.way > 0 ? T.grew : root.history.way < 0 ? T.freed : T.text; font-size: 20px; font-weight: 600; wrap: word-wrap; }
+                    if root.history.bar: VerticalLayout {
+                        spacing: 6px;
+                        whole := Rectangle {
+                            height: 14px; border-radius: 7px; background: T.track; clip: true;
+                            accessible-role: image; accessible-label: root.history.bar-spoken;
+                            kept := Rectangle { x: 0; width: whole.width * (root.drawn ? root.history.kept : root.history.from); background: T.accent; animate width { duration: T.slow; easing: ease-out; } }
+                            Rectangle { x: kept.width; width: root.drawn ? whole.width * (root.history.added + root.history.freed) : 0px; background: root.history.added > 0 ? T.grew : T.freed; opacity: root.history.added > 0 ? 1 : 0.55; animate width { duration: T.slow; easing: ease-out; } }
+                        }
+                        HorizontalLayout { Text { text: root.history.left; color: T.text-2; font-size: 12px; horizontal-stretch: 1; } Text { text: root.history.right; color: T.text-2; font-size: 12px; horizontal-alignment: right; } }
+                    }
+                    if root.grew.length > 0: VerticalLayout { spacing: 2px; Note { text: "Grew most"; } for c in root.grew: Change { line: c; drawn: root.drawn; hint(t) => { root.hint(t); } } }
+                    if root.shrank.length > 0: VerticalLayout { spacing: 2px; Note { text: "Shrank most"; } for c in root.shrank: Change { line: c; drawn: root.drawn; hint(t) => { root.hint(t); } } }
+                    if root.history.changes-more != "": HorizontalLayout { alignment: start; Button { text: root.history.changes-more; clicked => { root.more-changes(); } } }
+                    if root.history.note != "": Note { text: root.history.note; }
+                    if root.history.details: Fold { text: "Details"; open: root.details-open; clicked => { root.details-open = !root.details-open; } }
+                    if root.history.details && root.details-open: Facts { facts: root.details; }
+                    if root.history.details && root.details-open: Note { text: root.history.fine; }
+                }
+            }
+            if root.history.shown: Card {
+                VerticalLayout {
+                    padding: 18px; spacing: 10px; alignment: start;
+                    Heading { text: "Earlier scans"; }
+                    for p in root.past: Past { line: p; drawn: root.drawn; hint(t) => { root.hint(t); } }
+                    if root.history.past-more != "": HorizontalLayout { alignment: start; Button { text: root.history.past-more; clicked => { root.more-past(); } } }
+                    Note { text: root.history.past-note; }
+                    HorizontalLayout { alignment: start; Button { text: root.history.clear; enabled: root.history.can-clear; clicked => { root.clear-history(); } } }
+                }
+            }
+        }
+    }
+}
+
+export component Explained {
+    in property <[FindingLine]> findings;
+    in property <string> note;
+    in-out property <length> top <=> scroll.top;
+    callback toggled(int);
+    callback places(int);
+    callback copy(int, int);
+    callback tool(int, int);
+    callback reveal(int, int);
+    callback hint(string);
+    VerticalLayout {
+        spacing: 10px;
+        Note { text: "Familiar things that use space, and how to free it. DriveScope never deletes them for you."; }
+        Text { text: root.note; color: T.text; font-size: 13px; wrap: word-wrap; }
+        scroll := Scroll {
+            vertical-stretch: 1; min-height: 120px;
+            VerticalLayout {
+                spacing: 8px; padding-right: 14px; padding-left: 3px; padding-top: 3px; padding-bottom: 3px;
+                for f[i] in root.findings: Card {
+                    VerticalLayout {
+                        head := Rectangle {
+                            height: 48px; border-radius: 14px; background: over.has-hover ? T.raised : transparent;
+                            accessible-role: button; accessible-label: f.title + ", " + f.size + ", " + f.badge; accessible-expandable: true; accessible-expanded: f.open;
+                            accessible-action-default => { root.toggled(i); }
+                            accessible-action-expand => { root.toggled(i); }
+                            HorizontalLayout {
+                                padding-left: 16px; padding-right: 16px; spacing: 10px;
+                                VerticalLayout { alignment: center; Icon { width: 14px; height: 14px; source: f.open ? @image-url("icons/down.svg") : @image-url("icons/right.svg"); colour: T.text-3; } }
+                                Text { text: f.title; color: T.text; font-size: 14px; font-weight: 600; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; accessible-role: none; }
+                                VerticalLayout { alignment: center; Tag { text: f.badge; colour: f.advice == "rebuild" ? T.freed : f.advice == "keep" ? T.warn : T.text-2; } }
+                                Text { text: f.size; color: T.text; font-size: 14px; font-weight: 600; vertical-alignment: center; horizontal-alignment: right; accessible-role: none; }
+                            }
+                            keys := FocusScope { key-pressed(e) => { if e.text == Key.Return || e.text == " " { root.toggled(i); return accept; } return reject; } }
+                            over := TouchArea { mouse-cursor: pointer; clicked => { root.toggled(i); } }
+                            Ring { on: keys.has-focus; r: 14px; out: 0px; }
+                        }
+                        if f.open: VerticalLayout {
+                            padding: 40px; padding-top: 2px; padding-right: 16px; padding-bottom: 16px; spacing: 10px;
+                            Text { text: f.what; color: T.text; font-size: 13px; wrap: word-wrap; }
+                            if f.hint != "": Note { text: f.hint; }
+                            for s[k] in f.steps: VerticalLayout {
+                                spacing: 6px;
+                                Text { text: s.text; color: T.text-2; font-size: 13px; wrap: word-wrap; }
+                                if s.command != "": HorizontalLayout {
+                                    spacing: 8px;
+                                    Rectangle { background: T.raised; border-radius: 8px; border-width: 1px; border-color: T.line; horizontal-stretch: 1; HorizontalLayout { padding: 9px; Text { text: s.command; color: T.text; font-size: 12px; font-family: "Cascadia Mono"; wrap: word-wrap; vertical-alignment: center; } } }
+                                    VerticalLayout { alignment: center; Button { text: s.copied ? "Copied" : "Copy"; spoken: "Copy command: " + s.command; clicked => { root.copy(i, k); } } }
+                                }
+                                if s.tool != "": HorizontalLayout { alignment: start; Button { text: s.tool; clicked => { root.tool(i, k); } } }
+                            }
+                            if f.count > 1: Fold { text: f.places-title; open: f.places-open; clicked => { root.places(i); } }
+                            if f.count == 1 || f.places-open: VerticalLayout {
+                                spacing: 4px;
+                                for p[k] in f.places: HorizontalLayout {
+                                    spacing: 10px;
+                                    Text { text: p.path; color: T.text-2; font-size: 12px; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; TouchArea { changed has-hover => { root.hint(self.has-hover ? p.path : ""); } } }
+                                    if f.count > 1: Text { text: p.size; color: T.text; font-size: 12px; vertical-alignment: center; }
+                                    Button { text: p.does; spoken: p.does + ": " + p.path; clicked => { root.reveal(i, k); } hovered(on) => { root.hint(on ? p.path : ""); } }
+                                }
+                                if f.more != "": Note { text: f.more; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
