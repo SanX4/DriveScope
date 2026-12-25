@@ -351,7 +351,7 @@ async function verifyUI(page, dataDir) {
       assert.equal(await evaluate('[...document.querySelectorAll("#breadcrumbs button")].map(b=>b.textContent).join("|")'),mapRoot+'|Media');
       assert.equal(await evaluate('document.querySelector("#breadcrumbs [aria-current=location]").textContent'),'Media');
       assert.equal(await evaluate('document.getElementById("folder-title").textContent'),path.join(mapRoot,'Media'));
-      assert.match(await evaluate('document.getElementById("folder-summary").textContent'),/^24\.0 MB · 3 files in nested contents · 3\.0 MB in its own files · 2 subfolders shown · From the scan$/);
+      assert.match(await evaluate('document.getElementById("folder-summary").textContent'),/^24\.0 MB · 3 files including subfolders · 3\.0 MB directly in this folder · 2 subfolders shown · From the scan$/);
       assert.equal(await evaluate('window.__explores'),0,'No folder scan was started');
       // The Folders tab shows the same location as rows that add up to the folder, without the size filter.
       await evaluate('view("folders");');
