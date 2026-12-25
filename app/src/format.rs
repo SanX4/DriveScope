@@ -41,3 +41,8 @@ pub fn seconds(ms: u64) -> String {
         format!("{} min {} s", ms / 60_000, ms / 1000 % 60)
     }
 }
+
+/// "1 file", "2,000 files".
+pub fn plural(n: u64, one: &str) -> String {
+    format!("{} {one}{}", count(n), if n == 1 { "" } else { "s" })
+}
