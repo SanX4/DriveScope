@@ -3,6 +3,7 @@
 use crate::facts::{Bin, Stats};
 use crate::format::{self, plural};
 use crate::history;
+use crate::keep::Kept;
 use crate::rows::Row;
 use crate::tree::Tree;
 use crate::treemap::Rect;
@@ -202,6 +203,12 @@ pub struct Window {
     /// Runs the map's animation.
     pub timer: Timer,
     pub clear_timer: Timer,
+    /// The picture a moving map showed before the current one, to draw the next into.
+    pub spare: Cell<Option<crate::map::Picture>>,
+    /// The kind of map and its rings, for the next run.
+    pub look_file: Kept,
+    /// The size the map was last laid out for.
+    pub drawn: Cell<(f32, f32)>,
     pub still: Cell<bool>,
     pub palette: RefCell<crate::chart::Palette>,
     pub zoom: Cell<f32>,
@@ -275,9 +282,10 @@ fn list_drives(app: &Arc<state::App>) -> Vec<drives::Drive> {
 
 impl Window {
     pub fn new(ui: &Main, app: Arc<state::App>) -> Rc<Window> {
+        let look_file = Kept::new(app.data_dir.join("view-settings.json"));
         let w = Rc::new(Window {
             ui: ui.as_weak(), view: RefCell::default(), models: Models::default(), app, timer: Timer::default(), clear_timer: Timer::default(),
-            still: Cell::new(!system::animations_on()), palette: RefCell::default(), zoom: Cell::new(1.0),
+            look_file, spare: Cell::default(), drawn: Cell::default(), still: Cell::new(!system::animations_on()), palette: RefCell::default(), zoom: Cell::new(1.0),
         });
         w.models.show(ui);
         WINDOW.with(|a| *a.borrow_mut() = Some(w.clone()));
@@ -843,8 +851,7 @@ impl Window {
     pub fn save_view(self: &Rc<Self>) {
         let v = self.view.borrow();
         let text = json!({"map": if v.sunburst { "sunburst" } else { "treemap" }, "rings": v.rings}).to_string();
-        // A convenience only: the map works the same when it cannot be kept.
-        let _ = settings::write_atomic(&self.app.data_dir.join("view-settings.json"), &text);
+        self.look_file.save(text);
     }
     /// Colours and movement as Windows' settings ask.
     pub fn look(self: &Rc<Self>) {

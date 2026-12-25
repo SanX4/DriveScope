@@ -7,6 +7,7 @@ mod explain;
 mod facts;
 mod format;
 mod history;
+mod keep;
 mod lists;
 mod map;
 mod panels;
@@ -179,6 +180,7 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
     let result = ui.run();
+    w.look_file.finish();
     // Closing the window stops a scan that is still running: nothing is left working in the background.
     if let Some(job) = &w.app.lock().active {
         job.controls.cancelled.store(true, std::sync::atomic::Ordering::Relaxed);

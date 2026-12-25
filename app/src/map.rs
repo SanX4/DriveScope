@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 const MIN_ARC_PX: f64 = 9.0;
 /// Milliseconds between two pictures of a moving map.
 const FRAME: u64 = 8;
+pub type Picture = SharedPixelBuffer<slint::Rgba8Pixel>;
 
 pub enum Motion {
     /// The gauge moving to another value.
@@ -73,13 +74,17 @@ impl Window {
         let (w, h, r) = self.radii();
         let v = self.view.borrow();
         if v.tab != MAP {
+            self.spare.take();
             return;
         }
         let scale = ui.window().scale_factor() as f64;
         let (pw, ph) = ((w * scale).round() as u32, (h * scale).round() as u32);
-        // Drawn straight into the picture that is shown, so no frame copies its pixels.
-        let mut picture = SharedPixelBuffer::<slint::Rgba8Pixel>::new(pw, ph);
+        // Drawn straight into the picture that is shown, so no frame copies its pixels. A moving map takes turns between
+        // two pictures: making a new one costs as much as drawing it.
+        let spare = self.spare.take().filter(|p| (p.width(), p.height()) == (pw, ph));
+        let mut picture = spare.unwrap_or_else(|| Picture::new(pw, ph));
         let Some(mut pm) = tiny_skia::PixmapMut::from_bytes(picture.make_mut_bytes(), pw, ph) else { return };
+        pm.data_mut().fill(0);
         let palette = self.palette.borrow();
         let frame = Frame { cx: pw as f64 / 2.0, cy: ph as f64 / 2.0, r: Radii { outer: r.outer * scale, centre: r.centre * scale, width: r.width * scale, ..r }, scale, palette: &palette };
         let t = v.anim.as_ref().map_or(1.0, |a| (a.started.elapsed().as_secs_f64() / a.length.as_secs_f64()).min(1.0));
@@ -112,6 +117,9 @@ impl Window {
             }
             None if v.sunburst => chart::map(&mut pm, &frame, &v.arcs, Lens::Still, 1.0, v.lit, focus),
             None => chart::tiles(&mut pm, &frame, &v.arcs, &v.rects, |r| r, 1.0, v.lit, focus),
+        }
+        if v.anim.is_some() {
+            self.spare.set(ui.get_chart().to_rgba8_premultiplied());
         }
         ui.set_chart(Image::from_rgba8_premultiplied(picture));
     }
@@ -180,6 +188,7 @@ impl Window {
     pub fn map(self: &Rc<Self>) {
         let at = self.view.borrow().node.unwrap_or(0);
         let (arcs, rects) = self.layout(at);
+        self.drawn.set((self.ui().get_chart_width(), self.ui().get_chart_height()));
         {
             let mut v = self.view.borrow_mut();
             if v.anim.as_ref().is_some_and(|a| !matches!(a.motion, Motion::Gauge { .. })) {
@@ -440,9 +449,12 @@ impl Window {
         self.centre();
         self.draw();
     }
+    /// Called for the width and again for the height: the second call finds the map already in its new size.
     pub fn resized(self: &Rc<Self>) {
         self.apply_zoom();
-        if self.view.borrow().tab == MAP {
+        let ui = self.ui();
+        let size = (ui.get_chart_width(), ui.get_chart_height());
+        if self.view.borrow().tab == MAP && self.drawn.get() != size {
             self.map();
         }
     }
