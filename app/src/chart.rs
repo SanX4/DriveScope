@@ -43,7 +43,6 @@ impl Palette {
 pub fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
     std::array::from_fn(|i| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t).round() as u8)
 }
-const WHITE: Rgb = [255; 3];
 
 /// The system's colours while a high-contrast theme is on: shapes are then outlines, never told apart by colour.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -171,7 +170,8 @@ pub fn map(pm: &mut PixmapMut, f: &Frame, arcs: &[Arc], lens: Lens, alpha: f32, 
         let Some(path) = segment(f, inner, outer, a0, a1, gap) else { continue };
         let base = f.palette.on_ring(a.tile.kind, a.branch, a.ring);
         let colour = match lit {
-            Some(l) if l == i => mix(base, WHITE, 0.14),
+            // The item pointed at shows its full colour, on which its name still reads.
+            Some(l) if l == i => f.palette.hue(a.tile.kind, a.branch),
             Some(l) if !on_the_way(arcs, l, i) => mix(base, f.palette.back, 0.42),
             _ => base,
         };
@@ -245,7 +245,7 @@ pub fn tiles(pm: &mut PixmapMut, f: &Frame, arcs: &[Arc], rects: &[Rect], place:
             outline(pm, f, &path, c, alpha, lit == Some(i));
         } else {
             let base = f.palette.hue(a.tile.kind, a.branch);
-            let colour = if lit == Some(i) { mix(base, WHITE, 0.12) } else { mix(base, f.palette.back, 0.12) };
+            let colour = if lit == Some(i) { base } else { mix(base, f.palette.back, 0.16) };
             pm.fill_path(&path, &paint(colour, alpha), FillRule::Winding, Transform::identity(), None);
         }
         let inset = 3.0 * f.scale as f32;
