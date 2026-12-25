@@ -314,10 +314,12 @@ impl Window {
         }
     }
     pub fn open_tool(self: &Rc<Self>, i: i32, step: i32) {
-        let id = self.signature(i).and_then(|s| explain::catalog()[s].steps.get(step as usize)).and_then(|s| s.tool.as_ref()).map(|t| t.0.as_str());
-        if let Some(Err(e)) = id.map(actions::open_tool) {
-            self.notice(format!("Could not open: {e}"));
-        }
+        let Some(id) = self.signature(i).and_then(|s| explain::catalog()[s].steps.get(step as usize)).and_then(|s| s.tool.as_ref()).map(|t| t.0.as_str()) else { return };
+        self.work(move |_| actions::open_tool(id), |w, answer| {
+            if let Err(e) = answer {
+                w.notice(format!("Could not open: {e}"));
+            }
+        });
     }
     pub fn reveal_place(self: &Rc<Self>, i: i32, place: i32) {
         let path = self.view.borrow().findings.as_ref().and_then(|f| f.get(i as usize)?.places.get(place as usize).map(|p| p.path.clone()));
