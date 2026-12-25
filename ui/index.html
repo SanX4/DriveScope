@@ -14,13 +14,13 @@
   <div class="sidebar-bottom"><span class="privacy-dot"></span>Only on this computer<small>DriveScope 1.7.0 · No uploads</small></div>
 </aside>
 <main>
-  <header><div><p class="eyebrow">Storage overview</p><h1 id="drive-crumb">Choose a drive</h1><p id="capacity">Select a drive to begin.</p></div><span class="local-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6zM8 12l3 3 5-6"/></svg>Local analysis</span></header>
+  <header><div><h1 id="drive-crumb">Choose a drive</h1></div></header>
   <section class="metrics" aria-label="Storage overview">
     <div class="drive-summary">
       <div class="usage-ring"><svg viewBox="0 0 100 100" role="img" aria-label="Drive usage" id="usage-graphic"><circle class="ring-track" cx="50" cy="50" r="42"/><circle id="usage-arc" class="ring-value" cx="50" cy="50" r="42" stroke-dasharray="0 264"/></svg><span id="used-percent">—<small>used</small></span></div>
-      <div class="metric available"><span>Available space</span><strong id="free">—</strong><small id="free-note">On the selected drive</small></div>
+      <div class="metric available"><span>Free space</span><strong id="free">—</strong><small id="free-note">On the selected drive</small></div>
     </div>
-    <div class="metric"><span>Large files found</span><strong id="large-bytes">—</strong><small id="large-count">More than 200 MB</small></div>
+    <div class="metric"><span>Large files</span><strong id="large-bytes">—</strong><small id="large-count">Files over 200 MB</small></div>
     <div class="metric"><span>Files scanned</span><strong id="file-count">—</strong><small id="folders">No scan yet</small></div>
   </section>
   <section class="scan-section" aria-label="Scan this drive">
@@ -30,12 +30,12 @@
     <button id="pause" class="secondary pause-button" hidden aria-pressed="false">Pause</button>
     <button id="scan" class="primary" disabled>Scan drive</button>
   </section>
-  <div class="scan-status"><span id="status" role="status" aria-live="polite">Choose a drive, then start a scan.</span><span id="elapsed">Not scanned</span></div>
+  <div class="scan-status"><span id="status" role="status" aria-live="polite">Choose a drive, then start a scan.</span><span id="elapsed"></span></div>
   <div id="activity" class="activity" hidden><div></div></div>
   <details class="scan-scope" id="scan-settings"><summary>Scan scope & exclusions</summary><div class="scope-content"><div class="scope-row"><div><span class="eyebrow">Scan location</span><p id="scope-path">Entire selected drive</p></div><button id="choose-folder" class="small-button">Choose folder</button><button id="reset-scope" class="small-button" hidden>Entire drive</button></div><p class="muted">Quick scan checks the chosen folder’s direct files and standard personal folders. Full scan includes its accessible subfolders.</p><div class="scope-row"><span>Excluded folders <small id="exclusion-count">0</small></span><button id="add-exclusion" class="small-button">Add exclusion</button></div><ul id="exclusion-list" class="exclusion-list"></ul><p class="muted">Exclusions are saved on this computer for each drive. Changes apply to the next scan.</p><div class="scope-row"><label class="remember"><input type="checkbox" id="remember-scans" checked> Remember finished scans on this PC</label></div><p class="muted">Keeps a summary of each finished scan, with folder names, so the next scan can show what changed. The newest 20 per drive stay on this PC and are never uploaded. Turning this off does not delete what is already kept: use Clear history under the scan results.</p></div></details>
   </section>
   <section id="breakdown" class="breakdown" aria-label="Where the space went" hidden>
-    <div id="reconcile-block"><h2>Where the space went</h2><dl id="reconcile"></dl><p id="reconcile-note" class="muted"></p></div>
+    <div id="reconcile-block"><h2>Where the space went</h2><dl id="reconcile"></dl><p id="reconcile-note" class="muted"></p><ul id="reconcile-reasons" class="muted"></ul></div>
     <div><h2>File types</h2><ol id="types" class="types"></ol><p id="types-note" class="muted"></p></div>
   </section>
   <section id="history" class="breakdown history" aria-label="Scan history" hidden>
@@ -62,7 +62,8 @@
   </section>
   <section class="results-panel" aria-label="Storage results">
     <div class="results-chrome">
-    <div class="results-heading"><h2>Explore your storage</h2><button id="export" class="small-button" disabled>Export CSV</button></div>
+    <h2 class="sr-only">Results</h2>
+    <div class="results-heading">
     <div class="view-tabs" role="tablist" aria-label="View mode">
       <span id="view-indicator" class="segment-indicator" aria-hidden="true"></span>
       <button id="view-files" role="tab" aria-selected="true" aria-controls="results-body" tabindex="0">Files<span id="count-files">0</span></button>
@@ -72,10 +73,13 @@
       <button id="view-drivers" role="tab" aria-selected="false" aria-controls="results-body" tabindex="-1">Drivers<span id="count-drivers">0</span></button>
       <button id="view-explained" role="tab" aria-selected="false" aria-controls="results-body" tabindex="-1">Explained<span id="count-explained">0</span></button>
     </div>
-      <div class="toolbar"><label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input id="search" type="search" placeholder="Search files or paths" aria-label="Search results"></label><select id="kind" aria-label="Filter by file type"><option value="all">All types</option><option>Video</option><option>Archives</option><option>Images</option><option>Audio</option><option>Other</option></select><select id="minimum" aria-label="Minimum size"><option value="0">All sizes</option><option value="10485760">10 MB +</option><option value="104857600">100 MB +</option><option value="209715201" selected>More than 200 MB</option><option value="1073741824">1 GB +</option></select></div>
-      <p id="results-note" class="results-note">Largest first. Click a name to show the file in Explorer.</p>
-      <button id="browse-scope" class="small-button" hidden>Explore scan folder</button>
-      <div class="review-controls"><label id="age-control">Modified<select id="age" aria-label="Filter by modification date"><option value="0">Any time</option><option value="6">Older than 6 months</option><option value="12">Older than 12 months</option></select></label><label>Sort<select id="sort" aria-label="Sort results"><option value="size">Largest first</option><option value="size-smallest">Smallest first</option><option value="name-asc">Name A–Z</option><option value="name-desc">Name Z–A</option><option value="modified-oldest">Oldest modified first</option><option value="modified-newest">Newest modified first</option></select></label><span id="scan-scope-note"></span></div>
+    </div>
+      <div class="toolbar"><label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input id="search" type="search" placeholder="Search files or paths" aria-label="Search results"></label><select id="kind" aria-label="Filter by file type"><option value="all">All types</option><option>Video</option><option>Archives</option><option>Images</option><option>Audio</option><option>Other</option></select><select id="minimum" aria-label="Minimum size"><option value="0">All sizes</option><option value="10485760">10 MB or more</option><option value="104857600">100 MB or more</option><option value="209715201" selected>Over 200 MB</option><option value="1073741824">1 GB or more</option></select>
+      <div class="review-controls"><label id="age-control">Modified<select id="age" aria-label="Filter by modification date"><option value="0">Any time</option><option value="6">Older than 6 months</option><option value="12">Older than 12 months</option></select></label><label>Sort<select id="sort" aria-label="Sort results"><option value="size">Largest first</option><option value="size-smallest">Smallest first</option><option value="name-asc">Name A–Z</option><option value="name-desc">Name Z–A</option><option value="modified-oldest">Oldest modified first</option><option value="modified-newest">Newest modified first</option></select></label></div></div>
+    </div>
+    <div class="results-context">
+      <p id="results-note" class="results-note"></p>
+      <div class="context-row"><span id="scan-scope-note"></span><span class="context-actions"><button id="browse-scope" class="small-button" hidden>Explore scan folder</button><button id="export" class="small-button" disabled>Export CSV</button></span></div>
       <nav id="breadcrumbs" class="breadcrumbs" aria-label="Folder location" hidden></nav>
       <section id="folder-details" class="folder-details" aria-label="Selected folder details" hidden><div><strong id="folder-title"></strong><p id="folder-summary" role="status"></p></div><button id="open-current-folder" class="small-button">Open in Explorer</button><button id="review-folder" class="small-button" hidden>Review every file here</button></section>
     </div>
@@ -87,12 +91,12 @@
       <div class="result-footer"><span id="page-info">No scan results yet</span><div><button id="previous" class="small-button" disabled aria-label="Previous page">Previous</button><button id="next" class="small-button" disabled aria-label="Next page">Next</button></div></div>
     </div>
   </section>
-  <footer class="cleanup"><div><strong id="selected-count">No files selected</strong><p id="cleanup-note">Selected files are moved to Recycle Bin after confirmation.</p></div><button id="trash" class="secondary" disabled>Move to Recycle Bin</button><button id="manage-apps" class="secondary" hidden>Manage applications</button></footer>
   <section id="cleanup-result" class="breakdown cleanup-result" aria-label="Cleanup result" hidden>
     <div><h2 id="cleanup-result-title">Cleanup result</h2><dl id="cleanup-figures"></dl><p id="cleanup-result-note" class="muted"></p></div>
     <div class="cleanup-actions"><button id="open-bin" class="small-button">Open Recycle Bin</button><button id="show-log" class="small-button">Show cleanup log</button><button id="dismiss-result" class="small-button">Dismiss</button></div>
   </section>
-  <p class="scan-details">Scans one drive at a time. Inaccessible items and links are skipped.</p>
+  <footer class="cleanup"><div><strong id="selected-count">No files selected</strong><p id="cleanup-note">Selected files move to the Recycle Bin after you confirm.</p></div><button id="trash" class="secondary" disabled>Move to Recycle Bin</button><button id="manage-apps" class="secondary" hidden>Open Installed apps</button></footer>
+  <p class="scan-details">Scans one drive at a time. Links and items that cannot be read are skipped.</p>
   <div id="notice" role="alert" hidden><span id="notice-text"></span><button id="dismiss-notice" aria-label="Dismiss notification">×</button></div>
 </main>
 <script src="motion.js"></script><script src="filters.js"></script><script src="breakdown.js"></script><script src="protection.js"></script><script src="folder-tree.js"></script><script src="treemap.js"></script><script src="sunburst.js"></script><script src="drive-list.js"></script><script src="history-bars.js"></script><script src="map-view.js"></script><script src="sunburst-view.js"></script><script src="space-explainer.js"></script><script src="explained-view.js"></script><script src="scan-history.js"></script><script src="history-store.js"></script><script src="settings-key.js"></script><script src="bridge.js"></script><script src="renderer.js"></script>

@@ -135,7 +135,7 @@ const CATALOG = [
     steps: [{text: 'In Disk Cleanup, tick "System error memory dump files".', open: 'disk-cleanup'}]},
   {id: 'hiberfil', group: 'Windows', title: 'Hibernation file', file: '<root>\\hiberfil.sys',
     what: 'Used for hibernate and fast startup.',
-    rebuilds: 'no', advice: 'tool', estimate: 'upTo',
+    rebuilds: 'no', advice: 'windows', estimate: 'upTo',
     steps: [{text: 'To make it smaller, run as administrator:', command: 'powercfg /h /type reduced'}, {text: 'Or remove it (turns off hibernate):', command: 'powercfg /h off'}]},
   {id: 'pagefile', group: 'Windows', title: 'Page file', file: '<root>\\{pagefile.sys,swapfile.sys}',
     what: 'Extra memory for Windows.',
