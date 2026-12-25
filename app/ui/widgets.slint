@@ -18,15 +18,19 @@ export global T {
     in-out property <color> grew: #e5736b;
     in-out property <color> freed: #58b57c;
     in-out property <color> on-chart: #ffffff;
+    // High contrast: a selected thing also gets an edge, because its background is the window's own.
+    in-out property <bool> strong;
     in property <duration> quick: 140ms;
     in property <duration> slow: 520ms;
     // Windows' high-contrast theme: its colours only, and every edge drawn in the text colour.
     public function contrast(window: color, words: color, chosen: color, on-chosen: color, dim: color) {
+        root.strong = true;
         root.back = window; root.raised = window; root.raised-2 = window; root.sheet = window; root.line = words;
         root.text = words; root.text-2 = words; root.text-3 = words; root.accent = chosen; root.accent-over = chosen; root.accent-ink = on-chosen;
         root.track = dim; root.used = words; root.warn = words; root.grew = chosen; root.freed = words; root.on-chart = words;
     }
     public function normal() {
+        root.strong = false;
         root.back = #000000; root.raised = #101114; root.raised-2 = #1b1d21; root.sheet = #0b0c0e; root.line = #ffffff1c;
         root.text = #f2f3f5; root.text-2 = #bcc0c8; root.text-3 = #92979f; root.accent = #a9c9ff; root.accent-over = #c3d9ff; root.accent-ink = #12213c;
         root.track = #2a2c31; root.used = #6d7a92; root.warn = #f0b86e; root.grew = #e5736b; root.freed = #58b57c; root.on-chart = #ffffff;

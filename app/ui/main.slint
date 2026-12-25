@@ -40,7 +40,7 @@ component DriveCard inherits Rectangle {
     in property <bool> enabled;
     in property <bool> short;
     callback clicked();
-    height: short ? 54px : 78px; border-radius: 12px;
+    height: short ? 54px : 78px; border-radius: 12px; border-width: T.strong && selected ? 2px : 0px; border-color: T.accent;
     background: selected ? T.raised-2 : touch.has-hover ? T.raised : transparent;
     animate background { duration: T.quick; }
     accessible-role: radio-button; accessible-label: item.spoken; accessible-checked: selected; accessible-checkable: true; accessible-enabled: enabled;
@@ -289,7 +289,8 @@ export component Main inherits Window {
             return reject;
         }
         // Placed by hand, so the window's size never depends on what its size switches.
-        HorizontalLayout {
+        // Large text in a small window scrolls as one page instead of squeezing the views out.
+        Scroll { x: 0; y: 0; width: 100%; height: 100%; Rectangle { height: max(all.height, root.tiny ? 620px : 500px); HorizontalLayout {
             x: 0; y: 0; width: 100%; height: 100%;
             padding: root.tiny ? 12px : 16px; spacing: root.narrow ? 20px : 28px;
             if !root.tiny: Rectangle {
@@ -393,7 +394,7 @@ export component Main inherits Window {
                         property <length> side: root.has-map && !root.tiny ? (root.narrow ? 252px : 332px) : 0px;
                         property <length> bar: root.has-map ? 42px : 0px;
                         if root.has-map: HorizontalLayout {
-                            x: 0; y: 0; height: 34px; width: parent.width - parent.side; spacing: 12px; alignment: start;
+                            x: 0; y: 0; height: 34px; width: parent.width; spacing: 12px; alignment: start;
                             Switch { label: "Map style"; options: ["Sunburst", "Treemap"]; each: 84px; index: root.sunburst ? 0 : 1; picked(i) => { root.set-sunburst(i == 0); } }
                             if root.sunburst: Switch { label: "Rings shown"; options: ["1", "2", "3", "4"]; spoken: ["1 ring", "2 rings", "3 rings", "4 rings"]; each: 32px; index: root.rings - 1; picked(i) => { root.set-rings(i + 1); } }
                         }
@@ -440,9 +441,9 @@ export component Main inherits Window {
                             }
                         }
                         if !root.has-map && root.map-empty != "": Text { x: 0; y: parent.height - 24px; width: parent.width; text: root.map-empty; color: T.text-3; font-size: 13px; horizontal-alignment: center; }
-                        if root.map-note != "" && !root.tiny: Note { x: 0; y: parent.height - 34px; width: stage.width; height: 34px; text: root.map-note; overflow: elide; vertical-alignment: bottom; }
+                        if root.map-note != "" && !root.tiny: Note { x: 0; y: parent.height - 34px; width: stage.width; height: 34px; text: root.map-note; overflow: elide; vertical-alignment: top; }
                         if map.side > 0px: Rectangle {
-                            x: map.width - map.side; y: 0; width: map.side; height: 100%; border-radius: 16px; border-width: 1px; border-color: T.line;
+                            x: map.width - map.side; y: root.narrow ? map.bar : 0px; width: map.side; height: map.height - self.y; border-radius: 16px; border-width: 1px; border-color: T.line;
                             VerticalLayout {
                                 padding: 10px; padding-top: 14px; spacing: 8px;
                                 Text { text: "  In this folder"; color: T.text; font-size: 14px; font-weight: 600; accessible-role: text; }
@@ -518,7 +519,7 @@ export component Main inherits Window {
                     Text { y: 24px; width: parent.width; text: root.hint != "" ? root.hint : root.detail-line; color: T.text-3; font-size: 12px; overflow: elide; accessible-role: text; }
                 }
             }
-        }
+        } } }
         if root.notice != "": Rectangle {
             x: (parent.width - self.width) / 2; y: parent.height - self.height - 20px; width: min(620px, parent.width - 40px); height: words.preferred-height + 24px;
             background: T.raised-2; border-radius: 12px; border-width: 1px; border-color: T.warn.with-alpha(0.6);
@@ -553,7 +554,7 @@ export component Main inherits Window {
                     Button { on-sheet: true; text: "Remove"; spoken: "Remove exclusion " + e; enabled: !root.busy; clicked => { root.remove-exclusion(i); } }
                 }
                 Note { text: root.exclusions.length == 0 ? "None. Exclusions are saved on this computer for each drive and apply to the next scan." : "Exclusions are saved on this computer for each drive. Changes apply to the next scan."; }
-                if root.options-notice != "": Text { text: root.options-notice; color: T.warn; font-size: 12px; wrap: word-wrap; }
+                if root.options-notice != "": Text { text: root.options-notice; color: T.text; font-size: 12px; wrap: word-wrap; }
             }
             VerticalLayout {
                 spacing: 4px;
