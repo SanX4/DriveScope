@@ -13,6 +13,8 @@ mod panels;
 mod rows;
 mod sunburst;
 mod system;
+#[cfg(test)]
+mod theme;
 mod tree;
 mod treemap;
 #[cfg(test)]
@@ -54,7 +56,7 @@ use window::Window;
 
 slint::include_modules!();
 
-const LICENCES: &str = "DriveScope is under the Apache License 2.0. Its window is drawn by Slint, used under the Slint Royalty-free Desktop, Mobile, and Web Applications License 2.0. The other Rust packages in it (among them winit, AccessKit, tiny-skia, trash, rfd, serde_json, regex-lite and windows-sys) are under the MIT, Apache 2.0, BSD, Zlib, Unicode and similar permissive licences. THIRD-PARTY-LICENSES.txt, next to the installed program and in the source code at github.com/SanX4/DriveScope, names every package and holds the licence texts.";
+const LICENCES: &str = "DriveScope is under the Apache License 2.0. Its window is drawn by Slint, used under the Slint Royalty-free Desktop, Mobile, and Web Applications License 2.0. The other Rust packages in it (among them winit, AccessKit, tiny-skia, trash, rfd, serde_json, regex-lite and windows-sys) are under the MIT, Apache 2.0, BSD, Zlib, Unicode and similar permissive licences. Its typeface is Inter, under the SIL Open Font License 1.1. THIRD-PARTY-LICENSES.txt, next to the installed program and in the source code at github.com/SanX4/DriveScope, names every package and holds the licence texts.";
 
 /// The folder every version has used, so settings, scan history and the cleanup log carry over.
 fn data_dir() -> std::path::PathBuf {

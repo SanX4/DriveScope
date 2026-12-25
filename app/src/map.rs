@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 
 /// The narrowest arc worth clicking, measured along the middle of its ring.
 const MIN_ARC_PX: f64 = 9.0;
+/// Milliseconds between two pictures of a moving map.
+const FRAME: u64 = 8;
 
 pub enum Motion {
     /// The gauge moving to another value.
@@ -75,8 +77,11 @@ impl Window {
         }
         let scale = ui.window().scale_factor() as f64;
         let (pw, ph) = ((w * scale).round() as u32, (h * scale).round() as u32);
-        let Some(mut pm) = tiny_skia::Pixmap::new(pw, ph) else { return };
-        let frame = Frame { cx: pw as f64 / 2.0, cy: ph as f64 / 2.0, r: Radii { outer: r.outer * scale, centre: r.centre * scale, width: r.width * scale, ..r }, scale, contrast: self.contrast.get() };
+        // Drawn straight into the picture that is shown, so no frame copies its pixels.
+        let mut picture = SharedPixelBuffer::<slint::Rgba8Pixel>::new(pw, ph);
+        let Some(mut pm) = tiny_skia::PixmapMut::from_bytes(picture.make_mut_bytes(), pw, ph) else { return };
+        let palette = self.palette.borrow();
+        let frame = Frame { cx: pw as f64 / 2.0, cy: ph as f64 / 2.0, r: Radii { outer: r.outer * scale, centre: r.centre * scale, width: r.width * scale, ..r }, scale, palette: &palette };
         let t = v.anim.as_ref().map_or(1.0, |a| (a.started.elapsed().as_secs_f64() / a.length.as_secs_f64()).min(1.0));
         let t = 1.0 - (1.0 - t).powi(3);
         let focus = v.focus.filter(|_| v.keyboard);
@@ -108,19 +113,19 @@ impl Window {
             None if v.sunburst => chart::map(&mut pm, &frame, &v.arcs, Lens::Still, 1.0, v.lit, focus),
             None => chart::tiles(&mut pm, &frame, &v.arcs, &v.rects, |r| r, 1.0, v.lit, focus),
         }
-        ui.set_chart(Image::from_rgba8_premultiplied(SharedPixelBuffer::clone_from_slice(pm.data(), pw, ph)));
+        ui.set_chart(Image::from_rgba8_premultiplied(picture));
     }
-    fn animate(self: &Rc<Self>, motion: Motion, ms: u64) {
+    fn animate(self: &Rc<Self>, motion: Motion, ms: i64) {
         // Movement nobody sees is not worth drawing.
         if self.still.get() || self.view.borrow().tab != MAP {
             self.view.borrow_mut().anim = None;
             self.ui().set_labels_on(true);
             return self.draw();
         }
-        self.view.borrow_mut().anim = Some(Anim { motion, started: Instant::now(), length: Duration::from_millis(ms) });
+        self.view.borrow_mut().anim = Some(Anim { motion, started: Instant::now(), length: Duration::from_millis(ms.max(1) as u64) });
         self.ui().set_labels_on(false);
         let w = self.clone();
-        self.timer.start(TimerMode::Repeated, Duration::from_millis(12), move || {
+        self.timer.start(TimerMode::Repeated, Duration::from_millis(FRAME), move || {
             let over = w.view.borrow().anim.as_ref().is_none_or(|a| a.started.elapsed() >= a.length);
             if over {
                 w.view.borrow_mut().anim = None;
@@ -131,7 +136,11 @@ impl Window {
         });
         self.draw();
     }
-    fn turn_gauge(self: &Rc<Self>, to: f64, ms: u64) {
+    /// A length of time from the theme, in milliseconds.
+    fn time(&self, of: impl Fn(&crate::T) -> i64) -> i64 {
+        of(&self.ui().global::<crate::T>())
+    }
+    fn turn_gauge(self: &Rc<Self>, to: f64, ms: i64) {
         let from = std::mem::replace(&mut self.view.borrow_mut().gauge, to);
         self.animate(Motion::Gauge { from, to }, ms);
     }
@@ -147,7 +156,7 @@ impl Window {
         ui.set_centre_size(used.map_or(SharedString::new(), |u| format::percent(u).into()));
         ui.set_centre_name(if used.is_some() { "used" } else { "" }.into());
         ui.set_centre_hint(SharedString::new());
-        self.turn_gauge(used.unwrap_or(0.0), 420);
+        self.turn_gauge(used.unwrap_or(0.0), self.time(|t| t.get_gauge_turn()));
     }
     /// A running scan: files counted, and an estimate of how far it is when one can be made.
     pub fn counting(self: &Rc<Self>, files: u64) {
@@ -163,7 +172,7 @@ impl Window {
             ui.set_progress(guess.map_or(-1.0, |g| g.max(v.gauge)) as f32);
             guess.unwrap_or(0.0).max(v.gauge)
         };
-        self.turn_gauge(to, 600);
+        self.turn_gauge(to, self.time(|t| t.get_slow()));
     }
 
     // ---------- what the window says ----------
@@ -220,7 +229,7 @@ impl Window {
     fn centre(&self) {
         let (ui, (_, _, r)) = (self.ui(), self.radii());
         let v = self.view.borrow();
-        ui.set_centre_width(if v.tree.is_some() { r.centre * 1.6 } else { r.outer * 1.2 } as f32);
+        ui.set_centre_width(if v.tree.is_some() { r.centre * 1.6 } else { (r.outer * 1.2).min(self.palette.borrow().gauge * 1.6) } as f32);
         ui.set_lit(v.lit.map_or(-1, |i| i as i32));
         let Some(tree) = &v.tree else { return };
         let node = &tree.nodes[v.node.unwrap_or(0)];
@@ -264,7 +273,8 @@ impl Window {
         let most = first.iter().map(|(_, a)| a.share).fold(0.0, f64::max).max(1e-9);
         sync(&self.models.rows, first.into_iter().map(|(i, a)| {
             let does = match a.tile.kind { Kind::Folder => ". Opens the folder", Kind::File => ". Shows the file in Explorer", _ => "" };
-            let colour = match self.contrast.get() { Some(c) => c.text, None => chart::hue(a.tile.kind, a.branch) };
+            let palette = self.palette.borrow();
+            let colour = palette.contrast.map_or_else(|| chart::mix(palette.hue(a.tile.kind, a.branch), [255; 3], 0.12), |c| c.text);
             MapRow {
                 arc: i as i32, spoken: format!("{}{does}", Window::spoken(&v, i)).into(), name: format::name(&a.tile.name), size: format::size(a.tile.size).into(), share: format::percent(a.share).into(),
                 part: (a.share / most) as f32, colour: rgb(colour), opens: a.can_act(), partial: a.tile.partial,
@@ -293,7 +303,7 @@ impl Window {
     /// Plays the finished map in.
     pub fn reveal_map(self: &Rc<Self>) {
         if self.view.borrow().tree.is_some() {
-            self.animate(Motion::Reveal, 620);
+            self.animate(Motion::Reveal, self.time(|t| t.get_map_reveal()));
         } else {
             self.idle_gauge();
         }
@@ -331,7 +341,7 @@ impl Window {
         self.beside();
         self.crumbs();
         self.controls();
-        self.animate(motion, 340);
+        self.animate(motion, self.time(|t| t.get_map_open()));
     }
     pub fn act(self: &Rc<Self>, arc: usize) {
         let target = {
@@ -446,7 +456,7 @@ impl Window {
         }
         self.save_view();
         self.map();
-        self.animate(Motion::Reveal, 420);
+        self.animate(Motion::Reveal, self.time(|t| t.get_map_style()));
     }
     pub fn set_rings(self: &Rc<Self>, n: usize) {
         self.view.borrow_mut().rings = n.clamp(1, sunburst::MAX_DEPTH);

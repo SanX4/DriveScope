@@ -2,24 +2,48 @@
 use crate::sunburst::{Arc, Radii, TAU};
 use crate::tree::Kind;
 use crate::treemap::Rect;
-use tiny_skia::{Color, FillRule, LineCap, Paint, Path, PathBuilder, Pixmap, Stroke, StrokeDash, Transform};
+use tiny_skia::{Color, FillRule, LineCap, Paint, Path, PathBuilder, PixmapMut, Stroke, StrokeDash, Transform};
 
 pub type Rgb = [u8; 3];
-/// One hue per top-level item, repeated after six. Outer rings use the same hue, darker.
-pub const HUES: [Rgb; 6] = [[72, 122, 222], [46, 148, 142], [128, 104, 208], [184, 98, 142], [182, 142, 62], [82, 152, 98]];
-const SHADE: [f32; 4] = [1.0, 0.76, 0.58, 0.45];
-const TRACK: Rgb = [30, 32, 36];
-const GAUGE: Rgb = [90, 138, 232];
-const ACCENT: Rgb = [169, 201, 255];
-
-pub fn hue(kind: Kind, branch: usize) -> Rgb {
-    match kind {
-        Kind::Folder => HUES[branch % HUES.len()],
-        Kind::File => [122, 128, 140],
-        Kind::Files => [84, 88, 98],
-        Kind::Rest | Kind::More => [56, 59, 66],
+/// The map's colours, as `ui/theme.slint` gives them.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Palette {
+    /// One per top-level item, repeated after the last.
+    pub hues: Vec<Rgb>,
+    /// How far each ring's colour is towards `back`, from the inside out.
+    pub rings: Vec<f32>,
+    pub file: Rgb,
+    pub files: Rgb,
+    pub rest: Rgb,
+    /// What the map lies on.
+    pub back: Rgb,
+    pub track: Rgb,
+    pub accent: Rgb,
+    pub mark: Rgb,
+    /// The gauge's radius in window units.
+    pub gauge: f64,
+    pub contrast: Option<Contrast>,
+}
+impl Palette {
+    pub fn hue(&self, kind: Kind, branch: usize) -> Rgb {
+        match kind {
+            Kind::Folder => self.hues.get(branch % self.hues.len().max(1)).copied().unwrap_or_default(),
+            Kind::File => self.file,
+            Kind::Files => self.files,
+            Kind::Rest | Kind::More => self.rest,
+        }
+    }
+    /// The colour of an item on `ring`, counted from 1.
+    pub fn on_ring(&self, kind: Kind, branch: usize, ring: usize) -> Rgb {
+        let away = self.rings.get(ring - 1).or(self.rings.last()).copied().unwrap_or(0.0);
+        mix(self.hue(kind, branch), self.back, away)
     }
 }
+/// `a` blended towards `b` by `t` (0 to 1).
+pub fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
+    std::array::from_fn(|i| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t).round() as u8)
+}
+const WHITE: Rgb = [255; 3];
 
 /// The system's colours while a high-contrast theme is on: shapes are then outlines, never told apart by colour.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -39,12 +63,12 @@ fn paint(c: Rgb, alpha: f32) -> Paint<'static> {
 
 /// Where the chart sits in its image, in image pixels.
 #[derive(Clone, Copy)]
-pub struct Frame {
+pub struct Frame<'a> {
     pub cx: f64,
     pub cy: f64,
     pub r: Radii,
     pub scale: f64,
-    pub contrast: Option<Contrast>,
+    pub palette: &'a Palette,
 }
 
 fn line_arc(b: &mut PathBuilder, f: &Frame, radius: f64, from: f64, to: f64, first: bool) {
@@ -62,7 +86,7 @@ fn line_arc(b: &mut PathBuilder, f: &Frame, radius: f64, from: f64, to: f64, fir
     }
 }
 
-/// A ring segment, `gap` pixels narrower all round so neighbours are kept apart by an even black line.
+/// A ring segment, `gap` pixels narrower all round so neighbours are kept apart by an even line of the island.
 fn segment(f: &Frame, inner: f64, outer: f64, a0: f64, a1: f64, gap: f64) -> Option<Path> {
     let (inner, outer) = (inner + gap, outer - gap);
     if outer - inner < 0.3 || inner <= 0.0 || a1 <= a0 {
@@ -85,15 +109,24 @@ fn segment(f: &Frame, inner: f64, outer: f64, a0: f64, a1: f64, gap: f64) -> Opt
 }
 
 /// The drive as a ring: `share` of it filled.
-pub fn gauge(pm: &mut Pixmap, f: &Frame, share: f64) {
-    let (track, colour) = f.contrast.map_or((TRACK, GAUGE), |c| (c.dim, c.high));
-    let outer = f.r.outer * 0.86;
-    let inner = outer - 12.0 * f.scale;
-    if let Some(p) = segment(f, inner, outer, 0.0, TAU, 0.0) {
-        pm.fill_path(&p, &paint(track, 1.0), FillRule::Winding, Transform::identity(), None);
+pub fn gauge(pm: &mut PixmapMut, f: &Frame, share: f64) {
+    let (track, colour) = f.palette.contrast.map_or((f.palette.track, f.palette.accent), |c| (c.dim, c.high));
+    let width = 10.0 * f.scale;
+    let radius = (f.palette.gauge * f.scale).min(f.r.outer) - width / 2.0;
+    if radius <= width {
+        return;
     }
-    if let Some(p) = segment(f, inner, outer, 0.0, TAU * share.clamp(0.0, 1.0), 0.0) {
-        pm.fill_path(&p, &paint(colour, 1.0), FillRule::Winding, Transform::identity(), None);
+    // Round ends, so a part of the ring reads as one stroke.
+    let mut ring = |to: f64, c: Rgb| {
+        let mut b = PathBuilder::new();
+        line_arc(&mut b, f, radius, 0.0, to, true);
+        if let Some(p) = b.finish() {
+            pm.stroke_path(&p, &paint(c, 1.0), &Stroke { width: width as f32, line_cap: LineCap::Round, ..Stroke::default() }, Transform::identity(), None);
+        }
+    };
+    ring(TAU, track);
+    if share > 0.002 {
+        ring(TAU * share.min(1.0), colour);
     }
 }
 
@@ -130,20 +163,19 @@ impl Lens {
 }
 
 /// Draws the arcs. `lit` is the arc pointed at (the rest step back), `focus` the one the keyboard is on.
-pub fn map(pm: &mut Pixmap, f: &Frame, arcs: &[Arc], lens: Lens, alpha: f32, lit: Option<usize>, focus: Option<usize>) {
-    let gap = 0.9 * f.scale;
+pub fn map(pm: &mut PixmapMut, f: &Frame, arcs: &[Arc], lens: Lens, alpha: f32, lit: Option<usize>, focus: Option<usize>) {
+    let gap = 1.0 * f.scale;
     for (i, a) in arcs.iter().enumerate() {
         let (a0, a1, ring) = lens.place(a);
         let (inner, outer) = (f.r.inner(ring), f.r.inner(ring + 1.0));
         let Some(path) = segment(f, inner, outer, a0, a1, gap) else { continue };
-        let shade = SHADE[(a.ring - 1).min(3)];
-        let base = hue(a.tile.kind, a.branch).map(|c| (c as f32 * shade) as u8);
+        let base = f.palette.on_ring(a.tile.kind, a.branch, a.ring);
         let colour = match lit {
-            Some(l) if l == i => base.map(|c| c.saturating_add(38)),
-            Some(l) if !on_the_way(arcs, l, i) => base.map(|c| (c as f32 * 0.62) as u8),
+            Some(l) if l == i => mix(base, WHITE, 0.14),
+            Some(l) if !on_the_way(arcs, l, i) => mix(base, f.palette.back, 0.42),
             _ => base,
         };
-        match f.contrast {
+        match f.palette.contrast {
             Some(c) => outline(pm, f, &path, c, alpha, lit == Some(i)),
             None => {
                 pm.fill_path(&path, &paint(colour, alpha), FillRule::Winding, Transform::identity(), None);
@@ -161,20 +193,20 @@ pub fn map(pm: &mut Pixmap, f: &Frame, arcs: &[Arc], lens: Lens, alpha: f32, lit
     }
     if let Some(a) = focus.and_then(|i| arcs.get(i)) {
         if let Some(p) = segment(f, f.r.inner(a.ring as f64), f.r.inner(a.ring as f64 + 1.0), a.start, a.end, gap) {
-            pm.stroke_path(&p, &paint(f.contrast.map_or(ACCENT, |c| c.high), 1.0), &Stroke { width: 2.4 * f.scale as f32, ..Stroke::default() }, Transform::identity(), None);
+            pm.stroke_path(&p, &paint(f.palette.contrast.map_or(f.palette.mark, |c| c.high), 1.0), &Stroke { width: 2.4 * f.scale as f32, ..Stroke::default() }, Transform::identity(), None);
         }
     }
 }
-fn outline(pm: &mut Pixmap, f: &Frame, path: &Path, c: Contrast, alpha: f32, lit: bool) {
+fn outline(pm: &mut PixmapMut, f: &Frame, path: &Path, c: Contrast, alpha: f32, lit: bool) {
     let (colour, width) = if lit { (c.high, 3.0) } else { (c.text, 1.0) };
     pm.fill_path(path, &paint(c.back, alpha), FillRule::Winding, Transform::identity(), None);
     pm.stroke_path(path, &paint(colour, alpha), &Stroke { width: width * f.scale as f32, ..Stroke::default() }, Transform::identity(), None);
 }
 /// The edge of a folder that was not fully read.
-fn dotted(pm: &mut Pixmap, f: &Frame, path: &Path, alpha: f32) {
+fn dotted(pm: &mut PixmapMut, f: &Frame, path: &Path, alpha: f32) {
     let s = f.scale as f32;
     let stroke = Stroke { width: 1.4 * s, line_cap: LineCap::Butt, dash: StrokeDash::new(vec![3.0 * s, 3.0 * s], 0.0), ..Stroke::default() };
-    let (colour, strength) = f.contrast.map_or(([255, 255, 255], 0.32), |c| (c.text, 1.0));
+    let (colour, strength) = f.palette.contrast.map_or(([255, 255, 255], 0.32), |c| (c.text, 1.0));
     pm.stroke_path(path, &paint(colour, strength * alpha), &stroke, Transform::identity(), None);
 }
 
@@ -194,8 +226,8 @@ fn rounded(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<Path> {
     b.finish()
 }
 /// Draws the treemap. `rects` belong to `arcs`, in window units; `place` moves them while a folder opens or closes.
-pub fn tiles(pm: &mut Pixmap, f: &Frame, arcs: &[Arc], rects: &[Rect], place: impl Fn(Rect) -> Rect, alpha: f32, lit: Option<usize>, focus: Option<usize>) {
-    let gap = (2.0 * f.scale).round();
+pub fn tiles(pm: &mut PixmapMut, f: &Frame, arcs: &[Arc], rects: &[Rect], place: impl Fn(Rect) -> Rect, alpha: f32, lit: Option<usize>, focus: Option<usize>) {
+    let gap = (3.0 * f.scale).round();
     for (i, (a, r)) in arcs.iter().zip(rects).enumerate() {
         if !r.shown() {
             continue;
@@ -207,13 +239,14 @@ pub fn tiles(pm: &mut Pixmap, f: &Frame, arcs: &[Arc], rects: &[Rect], place: im
         if w < 1.0 || h < 1.0 {
             continue;
         }
-        let round = 5.0 * f.scale as f32;
+        let round = 8.0 * f.scale as f32;
         let Some(path) = rounded(x as f32, y as f32, w as f32, h as f32, round) else { continue };
-        if let Some(c) = f.contrast {
+        if let Some(c) = f.palette.contrast {
             outline(pm, f, &path, c, alpha, lit == Some(i));
         } else {
-            let shade = if lit == Some(i) { 0.98 } else { 0.74 };
-            pm.fill_path(&path, &paint(hue(a.tile.kind, a.branch).map(|c| (c as f32 * shade) as u8), alpha), FillRule::Winding, Transform::identity(), None);
+            let base = f.palette.hue(a.tile.kind, a.branch);
+            let colour = if lit == Some(i) { mix(base, WHITE, 0.12) } else { mix(base, f.palette.back, 0.12) };
+            pm.fill_path(&path, &paint(colour, alpha), FillRule::Winding, Transform::identity(), None);
         }
         let inset = 3.0 * f.scale as f32;
         if a.tile.partial && w as f32 > 3.0 * inset && h as f32 > 3.0 * inset {
@@ -224,7 +257,7 @@ pub fn tiles(pm: &mut Pixmap, f: &Frame, arcs: &[Arc], rects: &[Rect], place: im
         if focus == Some(i) {
             let half = 1.4 * f.scale as f32;
             if let Some(p) = rounded(x as f32 + half, y as f32 + half, w as f32 - 2.0 * half, h as f32 - 2.0 * half, round) {
-                pm.stroke_path(&p, &paint(f.contrast.map_or(ACCENT, |c| c.high), 1.0), &Stroke { width: 2.0 * half, ..Stroke::default() }, Transform::identity(), None);
+                pm.stroke_path(&p, &paint(f.palette.contrast.map_or(f.palette.mark, |c| c.high), 1.0), &Stroke { width: 2.0 * half, ..Stroke::default() }, Transform::identity(), None);
             }
         }
     }

@@ -34,5 +34,7 @@ let out = `Third-party Rust crates linked into DriveScope.exe, with their licenc
 out += packages.map(p => `${p.name} ${p.version}: ${p.license || 'see below'}${p.repository ? ` (${p.repository})` : ''}`).join('\n') + '\n';
 if (without.length) out += `\nThese packages publish no licence file of their own; the licence named above applies: ${without.map(p => p.name).join(', ')}.\n`;
 for (const [text, names] of texts) out += `${rule}Used by: ${[...new Set(names)].join(', ')}\n\n${text}\n`;
+// The native window carries its own typeface.
+if (native) out += `${rule}Used by: the Inter typeface (app/ui/fonts)\n\n${fs.readFileSync(path.join(root, 'app/ui/fonts/OFL.txt'), 'utf8').replace(/\r\n/g, '\n').trim()}\n`;
 fs.writeFileSync(path.join(root, native ? 'app' : '.', 'THIRD-PARTY-LICENSES.txt'), out);
 console.log(`${packages.length} crates, ${texts.size} licence texts, ${without.length} without a file`);

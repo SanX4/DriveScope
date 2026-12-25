@@ -17,11 +17,11 @@ pub fn hwnd(ui: &crate::Main) -> Option<HWND> {
     }
 }
 
-/// Dark or system-coloured title bar (Windows 11 takes the colour; earlier versions keep theirs).
-pub fn title_bar(hwnd: HWND, contrast: bool) {
+/// A dark title bar in the desk's colour, or Windows' own (Windows 11 takes the colour; earlier versions keep theirs).
+pub fn title_bar(hwnd: HWND, colour: Option<Rgb>) {
     let set = |what: i32, value: u32| unsafe { DwmSetWindowAttribute(hwnd, what as u32, (&value as *const u32).cast(), 4) };
-    set(DWMWA_USE_IMMERSIVE_DARK_MODE, u32::from(!contrast));
-    set(DWMWA_CAPTION_COLOR, if contrast { DWMWA_COLOR_DEFAULT } else { 0 });
+    set(DWMWA_USE_IMMERSIVE_DARK_MODE, u32::from(colour.is_some()));
+    set(DWMWA_CAPTION_COLOR, colour.map_or(DWMWA_COLOR_DEFAULT, |c| u32::from_le_bytes([c[0], c[1], c[2], 0])));
 }
 /// In the middle of the screen, and never larger than it.
 pub fn centre(hwnd: HWND) {

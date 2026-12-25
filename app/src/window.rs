@@ -203,7 +203,7 @@ pub struct Window {
     pub timer: Timer,
     pub clear_timer: Timer,
     pub still: Cell<bool>,
-    pub contrast: Cell<Option<crate::chart::Contrast>>,
+    pub palette: RefCell<crate::chart::Palette>,
     pub zoom: Cell<f32>,
 }
 thread_local!(static WINDOW: RefCell<Option<Rc<Window>>> = const { RefCell::new(None) });
@@ -277,7 +277,7 @@ impl Window {
     pub fn new(ui: &Main, app: Arc<state::App>) -> Rc<Window> {
         let w = Rc::new(Window {
             ui: ui.as_weak(), view: RefCell::default(), models: Models::default(), app, timer: Timer::default(), clear_timer: Timer::default(),
-            still: Cell::new(!system::animations_on()), contrast: Cell::new(system::contrast()), zoom: Cell::new(1.0),
+            still: Cell::new(!system::animations_on()), palette: RefCell::default(), zoom: Cell::new(1.0),
         });
         w.models.show(ui);
         WINDOW.with(|a| *a.borrow_mut() = Some(w.clone()));
@@ -851,17 +851,23 @@ impl Window {
         let ui = self.ui();
         let t = ui.global::<crate::T>();
         self.still.set(!system::animations_on());
-        let ms = |n: i64| if self.still.get() { 0 } else { n };
-        t.set_quick(ms(140));
-        t.set_slow(ms(520));
-        let now = system::contrast();
-        self.contrast.set(now);
-        match now {
-            Some(c) => t.invoke_contrast(rgb(c.back), rgb(c.text), rgb(c.high), rgb(c.high_text), rgb(c.dim)),
-            None => t.invoke_normal(),
+        t.set_still(self.still.get());
+        let contrast = system::contrast();
+        t.set_strong(contrast.is_some());
+        if let Some(c) = contrast {
+            t.set_sys_back(rgb(c.back));
+            t.set_sys_text(rgb(c.text));
+            t.set_sys_high(rgb(c.high));
+            t.set_sys_on_high(rgb(c.high_text));
+            t.set_sys_dim(rgb(c.dim));
         }
+        let of = |c: slint::Color| [c.red(), c.green(), c.blue()];
+        *self.palette.borrow_mut() = crate::chart::Palette {
+            hues: t.get_hues().iter().map(of).collect(), rings: t.get_rings().iter().collect(), file: of(t.get_file()), files: of(t.get_files()), rest: of(t.get_rest()),
+            back: of(t.get_island()), track: of(t.get_track()), accent: of(t.get_accent()), mark: of(t.get_accent_text()), gauge: t.get_gauge() as f64, contrast,
+        };
         if let Some(hwnd) = system::hwnd(&ui) {
-            system::title_bar(hwnd, now.is_some());
+            system::title_bar(hwnd, contrast.is_none().then(|| of(t.get_desk())));
         }
         self.draw();
     }
