@@ -60,7 +60,7 @@ fn text_reads_on_the_map() {
             pairs.push((format!("colour {i} towards the island by {ring}"), words, mix(*base, back, ring)));
         }
         // A treemap tile, plain and pointed at.
-        pairs.push((format!("tile {i}"), words, mix(*base, back, 0.12)));
+        pairs.push((format!("tile {i}"), words, mix(*base, back, 0.16)));
     }
     check(pairs, 4.5);
 }
