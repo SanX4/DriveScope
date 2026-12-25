@@ -16,6 +16,8 @@ pub struct Node {
     pub children: Vec<u32>,
 }
 pub struct Tree {
+    /// Folders smaller than this were left out.
+    pub least: u64,
     pub nodes: Vec<Node>,
 }
 
@@ -84,7 +86,7 @@ impl Tree {
             children.shrink_to_fit();
             nodes[i].children = children;
         }
-        Some(Tree { nodes })
+        Some(Tree { least: tree["minSize"].as_u64().unwrap_or(0), nodes })
     }
 
     pub fn path(&self, index: usize) -> String {
@@ -96,6 +98,24 @@ impl Tree {
             out.push_str(&self.nodes[i].name);
         }
         out
+    }
+    /// The folder at a path, in any case, or None when the scan did not list it.
+    pub fn lookup(&self, path: &str) -> Option<usize> {
+        let (path, root) = (path.to_lowercase(), self.nodes[0].name.to_lowercase());
+        let rest = path.strip_prefix(root.trim_end_matches('\\'))?;
+        if !rest.is_empty() && !rest.starts_with('\\') {
+            return None;
+        }
+        let mut at = 0;
+        for name in rest.split('\\').filter(|n| !n.is_empty()) {
+            at = *self.nodes[at].children.iter().find(|&&c| self.nodes[c as usize].name.to_lowercase() == name)? as usize;
+        }
+        Some(at)
+    }
+    /// Bytes in the subfolders the tree left out as too small.
+    pub fn left_out(&self, index: usize) -> u64 {
+        let node = &self.nodes[index];
+        node.children.iter().fold(node.size.saturating_sub(node.direct), |n, &c| n.saturating_sub(self.nodes[c as usize].size))
     }
     /// From the scan root down to `index`, inclusive.
     pub fn trail(&self, index: usize) -> Vec<usize> {
@@ -133,5 +153,19 @@ impl Tree {
         all.retain(|t| t.size > 0);
         all.sort_by(|a, b| by_size((a.size, &a.name), (b.size, &b.name)));
         all
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn folders_are_found_by_path() {
+        let v = serde_json::json!({"minSize": 5, "nodes": [[-1, "D:\\", 100, 1, 10, 0], [0, "Users", 60, 1, 0, 0], [1, "Bob", 40, 1, 40, 0]]});
+        let t = Tree::read(&v).unwrap();
+        assert_eq!((t.lookup("D:\\"), t.lookup("d:\\USERS"), t.lookup("D:\\Users\\Bob"), t.lookup("D:\\Users\\Al"), t.lookup("E:\\")), (Some(0), Some(1), Some(2), None, None));
+        assert_eq!((t.left_out(0), t.left_out(1), t.left_out(2), t.least), (30, 20, 0, 5));
+        let deep = Tree::read(&serde_json::json!({"nodes": [[-1, "D:\\a\\b", 9, 1, 9, 0], [0, "c", 1, 1, 1, 0]]})).unwrap();
+        assert_eq!((deep.lookup("D:\\a\\b\\c"), deep.lookup("D:\\a\\bc")), (Some(1), None));
     }
 }

@@ -13,6 +13,49 @@ pub struct Rect {
     pub w: f64,
     pub h: f64,
 }
+/// Space between tiles, and the side under which one is too small to see or click.
+const GAP: f64 = 2.0;
+const MIN_SIDE: f64 = 8.0;
+impl Rect {
+    fn inner(&self) -> (f64, f64) {
+        (((self.x + self.w).round() - self.x.round() - GAP).max(0.0), ((self.y + self.h).round() - self.y.round() - GAP).max(0.0))
+    }
+    /// Too small a tile is not drawn; the Folders tab lists it.
+    pub fn shown(&self) -> bool {
+        let (w, h) = self.inner();
+        w >= MIN_SIDE && h >= MIN_SIDE
+    }
+    /// Large enough to carry its name.
+    pub fn readable(&self) -> bool {
+        let (w, h) = self.inner();
+        w >= 88.0 && h >= 44.0
+    }
+    /// The rectangle `t` of the way from this one to `to`.
+    pub fn toward(&self, to: Rect, t: f64) -> Rect {
+        let mix = |a: f64, b: f64| a + (b - a) * t;
+        Rect { x: mix(self.x, to.x), y: mix(self.y, to.y), w: mix(self.w, to.w), h: mix(self.h, to.h) }
+    }
+    /// Where `r` goes when the space `from` is stretched over this rectangle.
+    pub fn carry(&self, from: Rect, r: Rect) -> Rect {
+        let (sx, sy) = (self.w / from.w.max(1e-9), self.h / from.h.max(1e-9));
+        Rect { x: self.x + (r.x - from.x) * sx, y: self.y + (r.y - from.y) * sy, w: r.w * sx, h: r.h * sy }
+    }
+}
+/// The nearest tile of `among` in a direction (dx, dy each -1, 0 or 1), measured between centres.
+pub fn neighbour(rects: &[Rect], among: impl Fn(usize) -> bool, at: usize, dx: f64, dy: f64) -> Option<usize> {
+    let centre = |r: &Rect| (r.x + r.w / 2.0, r.y + r.h / 2.0);
+    let (x, y) = centre(rects.get(at)?);
+    let mut best: Option<(f64, usize)> = None;
+    for (i, r) in rects.iter().enumerate().filter(|(i, _)| *i != at && among(*i)) {
+        let (cx, cy) = centre(r);
+        let (ahead, aside) = ((cx - x) * dx + (cy - y) * dy, ((cx - x) * dy).abs() + ((cy - y) * dx).abs());
+        let cost = ahead + 2.0 * aside;
+        if ahead > 0.5 && best.is_none_or(|b| cost < b.0) {
+            best = Some((cost, i));
+        }
+    }
+    best.map(|b| b.1)
+}
 impl Rect {
     pub fn holds(&self, x: f64, y: f64) -> bool {
         x >= self.x && y >= self.y && x < self.x + self.w && y < self.y + self.h
@@ -104,6 +147,24 @@ mod tests {
                 assert!(close(m.x, &t[0]) && close(m.y, &t[1]) && close(m.w, &t[2]) && close(m.h, &t[3]), "{m:?} {t}");
             }
         }
+    }
+    #[test]
+    fn arrow_keys_find_the_tile_beside() {
+        let r = |x, y| Rect { x, y, w: 50.0, h: 50.0 };
+        let grid = [r(0.0, 0.0), r(50.0, 0.0), r(0.0, 50.0), r(50.0, 50.0)];
+        assert_eq!(neighbour(&grid, |_| true, 0, 1.0, 0.0), Some(1));
+        assert_eq!(neighbour(&grid, |_| true, 0, 0.0, 1.0), Some(2));
+        assert_eq!(neighbour(&grid, |_| true, 3, -1.0, 0.0), Some(2));
+        assert_eq!(neighbour(&grid, |_| true, 0, -1.0, 0.0), None);
+        assert_eq!(neighbour(&grid, |i| i != 1, 0, 1.0, 0.0), Some(3));
+    }
+    #[test]
+    fn tiles_too_small_to_see_are_left_out() {
+        let r = |w, h| Rect { x: 0.0, y: 0.0, w, h };
+        assert!(r(10.0, 10.0).shown() && !r(9.0, 40.0).shown() && r(90.0, 46.0).readable() && !r(89.0, 46.0).readable());
+        let half = r(100.0, 80.0).toward(Rect { x: 50.0, y: 0.0, w: 0.0, h: 80.0 }, 0.5);
+        assert_eq!(half, Rect { x: 25.0, y: 0.0, w: 50.0, h: 80.0 });
+        assert_eq!(half.carry(r(100.0, 80.0), Rect { x: 50.0, y: 40.0, w: 10.0, h: 10.0 }), Rect { x: 50.0, y: 40.0, w: 5.0, h: 10.0 });
     }
     #[test]
     fn a_crowded_folder_keeps_sixty_tiles() {
