@@ -145,19 +145,23 @@ export component Lists {
     property <bool> wide: root.width > 700px;
     property <length> gap: 8px;
     property <int> shown: 2 + (files ? 1 : 0) + (dated ? 1 : 0);
-    property <length> each: wide ? 136px : (root.width - (shown - 1) * gap) / shown;
+    // Too narrow for one row of filters (large text): two rows of two.
+    property <bool> stacked: root.width < 460px && shown > 2;
+    property <length> each: wide ? 136px : stacked ? (root.width - gap) / 2 : (root.width - (shown - 1) * gap) / shown;
+    pure function filter-x(n: int) -> length { return root.first + (root.stacked ? mod(n, 2) : n) * (root.each + root.gap); }
+    pure function filter-y(n: int) -> length { return root.tools-y + (root.stacked && n > 1 ? 42px : 0px); }
     property <length> first: wide ? root.width - shown * (each + gap) + gap : 0px;
     property <length> tools-y: wide ? 0px : 42px;
     VerticalLayout {
         spacing: 10px;
         Rectangle {
-            height: root.wide ? 34px : 76px;
+            height: root.wide ? 34px : root.stacked ? 118px : 76px;
             Search { x: 0; y: 0; width: root.wide ? root.first - root.gap : root.width; text <=> root.query; hint: root.search-hint; edited(t) => { root.searched(t); } }
-            if root.files: Choice { x: root.first; y: root.tools-y; width: root.each; spoken: "Filter by file type"; options: ["All types", "Video", "Archives", "Images", "Audio", "Other"]; index: root.kind; picked(i) => { root.set-kind(i); } }
-            Choice { x: root.first + (root.files ? root.each + root.gap : 0px); y: root.tools-y; width: root.each; spoken: "Minimum size"; enabled: !root.fixed-size; options: ["All sizes", "10 MB or more", "100 MB or more", "Over 200 MB", "1 GB or more"]; index: root.fixed-size ? 0 : root.least; picked(i) => { root.set-least(i); } }
-            if root.dated: Choice { x: root.first + (root.shown - 2) * (root.each + root.gap); y: root.tools-y; width: root.each; spoken: "Filter by modification date"; options: ["Any time", "Older than 6 months", "Older than 12 months"]; index: root.age; picked(i) => { root.set-age(i); } }
+            if root.files: Choice { x: root.filter-x(0); y: root.filter-y(0); width: root.each; spoken: "Filter by file type"; options: ["All types", "Video", "Archives", "Images", "Audio", "Other"]; index: root.kind; picked(i) => { root.set-kind(i); } }
+            Choice { x: root.filter-x(root.files ? 1 : 0); y: root.filter-y(root.files ? 1 : 0); width: root.each; spoken: "Minimum size"; enabled: !root.fixed-size; options: ["All sizes", "10 MB or more", "100 MB or more", "Over 200 MB", "1 GB or more"]; index: root.fixed-size ? 0 : root.least; picked(i) => { root.set-least(i); } }
+            if root.dated: Choice { x: root.filter-x(root.shown - 2); y: root.filter-y(root.shown - 2); width: root.each; spoken: "Filter by modification date"; options: ["Any time", "Older than 6 months", "Older than 12 months"]; index: root.age; picked(i) => { root.set-age(i); } }
             Choice {
-                x: root.first + (root.shown - 1) * (root.each + root.gap); y: root.tools-y; width: root.each; spoken: "Sort results"; index: root.sort; picked(i) => { root.set-sort(i); }
+                x: root.filter-x(root.shown - 1); y: root.filter-y(root.shown - 1); width: root.each; spoken: "Sort results"; index: root.sort; picked(i) => { root.set-sort(i); }
                 options: root.dated ? ["Largest first", "Smallest first", "Name A–Z", "Name Z–A", "Oldest modified first", "Newest modified first"] : ["Largest first", "Smallest first", "Name A–Z", "Name Z–A"];
             }
         }

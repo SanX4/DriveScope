@@ -143,16 +143,19 @@ pub fn map(pm: &mut Pixmap, f: &Frame, arcs: &[Arc], lens: Lens, alpha: f32, lit
             Some(l) if !on_the_way(arcs, l, i) => base.map(|c| (c as f32 * 0.62) as u8),
             _ => base,
         };
-        pm.fill_path(&path, &paint(colour, alpha), FillRule::Winding, Transform::identity(), None);
+        match f.contrast {
+            Some(c) => outline(pm, f, &path, c, alpha, lit == Some(i)),
+            None => {
+                pm.fill_path(&path, &paint(colour, alpha), FillRule::Winding, Transform::identity(), None);
+            }
+        }
         if a.tile.partial && matches!(lens, Lens::Still) {
             // A folder that was not fully read has a dotted outer edge.
             let mut b = PathBuilder::new();
             let r = outer - gap - 2.0 * f.scale;
             line_arc(&mut b, f, r, a0 + 2.0 * gap / r, (a1 - 2.0 * gap / r).max(a0 + 2.0 * gap / r), true);
             if let Some(p) = b.finish() {
-                let s = f.scale as f32;
-                let stroke = Stroke { width: 1.4 * s, line_cap: LineCap::Butt, dash: StrokeDash::new(vec![3.0 * s, 3.0 * s], 0.0), ..Stroke::default() };
-                pm.stroke_path(&p, &paint([255, 255, 255], 0.32 * alpha), &stroke, Transform::identity(), None);
+                dotted(pm, f, &p, alpha);
             }
         }
     }
