@@ -346,7 +346,7 @@ impl Window {
         }.into());
         sync(&self.models.exclusions, v.exclusions.iter().map(|e| e.as_str().into()).collect());
         if let Some(d) = v.drive() {
-            ui.set_heading(format!("{} ({})", d.label, &d.root[..2]).into());
+            ui.set_heading(format::name(&format!("{} ({})", d.label, &d.root[..2])));
             ui.set_summary(format!("{} used of {} · {} free", format::size(d.total.saturating_sub(d.free)), format::size(d.total), format::size(d.free)).into());
         }
         if v.busy != Busy::Scan && v.busy != Busy::Browse {
@@ -396,7 +396,7 @@ impl Window {
         sync(&self.models.drives, list.iter().map(|d| {
             let (used, letter) = (d.total.saturating_sub(d.free) as f64 / d.total.max(1) as f64, &d.root[..2]);
             let free = format!("{} free of {}", format::size(d.free), format::size(d.total));
-            DriveItem { spoken: format!("{letter} {}, {free}", d.label).into(), root: d.root.as_str().into(), letter: letter.into(), label: d.label.as_str().into(), free: free.into(), used: used as f32 }
+            DriveItem { spoken: format!("{letter} {}, {free}", d.label).into(), root: d.root.as_str().into(), letter: letter.into(), label: format::name(&d.label), free: free.into(), used: used as f32 }
         }).collect());
         self.view.borrow_mut().drives = list;
     }

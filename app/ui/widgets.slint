@@ -54,6 +54,8 @@ export component Ring inherits Rectangle {
     }
 }
 
+// Slint copies a component into every place it is used when its outermost element fades or animates, which made the
+// program about a megabyte larger. In the controls below that happens on an inner `face` instead.
 export component Button inherits Rectangle {
     in property <string> text;
     in property <string> spoken: text;
@@ -65,17 +67,19 @@ export component Button inherits Rectangle {
     out property <bool> has-focus: keys.has-focus;
     callback clicked();
     callback hovered(bool);
-    height: 34px; border-radius: 9px;
+    height: 34px;
     horizontal-stretch: 0;
-    opacity: enabled ? 1 : 0.42;
-    background: primary ? (touch.has-hover ? T.accent-over : T.accent) : touch.has-hover ? T.raised-2 : quiet ? transparent : T.raised;
-    border-width: primary || quiet ? 0px : 1px; border-color: T.line;
-    animate background { duration: T.quick; }
     accessible-role: button; accessible-label: spoken; accessible-enabled: enabled;
     accessible-action-default => { if root.enabled { root.clicked(); } }
-    HorizontalLayout {
-        padding-left: root.pad; padding-right: root.pad;
-        Text { text: root.text; color: root.primary ? T.accent-ink : T.text; font-size: 13px; font-weight: 600; overflow: elide; vertical-alignment: center; horizontal-alignment: center; accessible-role: none; }
+    Rectangle {
+        border-radius: 9px; opacity: root.enabled ? 1 : 0.42;
+        background: root.primary ? (touch.has-hover ? T.accent-over : T.accent) : touch.has-hover ? T.raised-2 : root.quiet ? transparent : T.raised;
+        border-width: root.primary || root.quiet ? 0px : 1px; border-color: T.line;
+        animate background { duration: T.quick; }
+        HorizontalLayout {
+            padding-left: root.pad; padding-right: root.pad;
+            Text { text: root.text; color: root.primary ? T.accent-ink : T.text; font-size: 13px; font-weight: 600; overflow: elide; vertical-alignment: center; horizontal-alignment: center; accessible-role: none; }
+        }
     }
     keys := FocusScope {
         enabled: root.enabled && root.on-sheet == Focusing.sheet;
@@ -93,12 +97,13 @@ export component IconButton inherits Rectangle {
     in property <bool> on-sheet;
     callback clicked();
     callback hovered(bool);
-    width: 32px; height: 32px; border-radius: 8px;
-    opacity: enabled ? 1 : 0.42;
-    background: touch.has-hover ? T.raised-2 : transparent;
+    width: 32px; height: 32px;
     accessible-role: button; accessible-label: spoken; accessible-enabled: enabled;
     accessible-action-default => { if root.enabled { root.clicked(); } }
-    Icon { source: root.icon; }
+    Rectangle {
+        border-radius: 8px; opacity: root.enabled ? 1 : 0.42; background: touch.has-hover ? T.raised-2 : transparent;
+        Icon { source: root.icon; }
+    }
     keys := FocusScope {
         enabled: root.enabled && root.on-sheet == Focusing.sheet;
         key-pressed(e) => { if e.text == Key.Return || e.text == " " { root.clicked(); return accept; } return reject; }
@@ -118,9 +123,9 @@ export component Switch inherits Rectangle {
     in property <length> each: 78px;
     callback picked(int);
     height: 34px; width: options.length * each + 6px; border-radius: 9px; border-width: 1px; border-color: T.line;
-    opacity: enabled ? 1 : 0.42;
     accessible-role: radio-group; accessible-label: label;
     Rectangle {
+        opacity: root.enabled ? 1 : 0.42;
         x: 3px + root.index * root.each; y: 3px; width: root.each; height: root.height - 6px; border-radius: 7px; background: T.raised-2; border-width: 1px; border-color: T.line;
         animate x { duration: T.quick; easing: ease-out; }
     }
@@ -128,7 +133,7 @@ export component Switch inherits Rectangle {
         x: 3px + i * root.each; y: 3px; width: root.each; height: root.height - 6px;
         accessible-role: radio-button; accessible-label: root.spoken[i]; accessible-checkable: true; accessible-checked: i == root.index; accessible-enabled: root.enabled;
         accessible-action-default => { if root.enabled { root.picked(i); } }
-        Text { text: o; color: i == root.index ? T.text : T.text-3; font-size: 13px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+        Text { opacity: root.enabled ? 1 : 0.42; text: o; color: i == root.index ? T.text : T.text-3; font-size: 13px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
         keys := FocusScope {
             enabled: root.enabled && !Focusing.sheet;
             key-pressed(e) => {
@@ -150,15 +155,16 @@ export component Choice inherits Rectangle {
     function step(by: int) {
         if root.index + by >= 0 && root.index + by < root.options.length { root.picked(root.index + by); }
     }
-    height: 34px; min-width: 60px; border-radius: 9px; border-width: 1px; border-color: T.line;
-    opacity: enabled ? 1 : 0.42;
-    background: touch.has-hover ? T.raised-2 : T.raised;
+    height: 34px; min-width: 60px;
     accessible-role: combobox; accessible-label: spoken; accessible-value: options[index]; accessible-enabled: enabled;
     accessible-expandable: true;
     accessible-action-expand => { if root.enabled { list.show(); } }
     accessible-action-default => { if root.enabled { list.show(); } }
-    Text { x: 12px; width: parent.width - 38px; height: 100%; text: root.options[root.index]; color: T.text; font-size: 13px; overflow: elide; vertical-alignment: center; accessible-role: none; }
-    Icon { x: parent.width - 24px; width: 14px; height: 14px; source: @image-url("icons/down.svg"); colour: T.text-3; }
+    Rectangle {
+        border-radius: 9px; border-width: 1px; border-color: T.line; opacity: root.enabled ? 1 : 0.42; background: touch.has-hover ? T.raised-2 : T.raised;
+        Text { x: 12px; width: parent.width - 38px; height: 100%; text: root.options[root.index]; color: T.text; font-size: 13px; overflow: elide; vertical-alignment: center; accessible-role: none; }
+        Icon { x: parent.width - 24px; width: 14px; height: 14px; source: @image-url("icons/down.svg"); colour: T.text-3; }
+    }
     keys := FocusScope {
         enabled: root.enabled && !Focusing.sheet;
         key-pressed(e) => {
