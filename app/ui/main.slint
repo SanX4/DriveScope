@@ -1,8 +1,8 @@
 // The window: the drives on the left, one of seven views on the right, and the sheets that open over it.
 import { AboutSlint } from "std-widgets.slint";
-import { T, Focusing, Icon, Ring, Button, IconButton, Switch, Choice, Check, Scroll, Heading, Note } from "widgets.slint";
+import { T, Focusing, Icon, Ring, Island, Meter, Button, IconButton, Segments, Toggle, Scroll, Heading, Note, Crumb, Crumbs } from "widgets.slint";
 import { Lists, Overview, Explained, Fact } from "views.slint";
-export { T, Focusing }
+export { T, Focusing, Crumb }
 import { HistoryView, TypeLine, ChangeLine, PastLine, Line, FindingLine } from "views.slint";
 // What each view shows, set from Rust.
 export global FactsOfScan {
@@ -32,7 +32,6 @@ export global Findings {
 export struct DriveItem { root: string, letter: string, label: string, free: string, used: float, spoken: string }
 export struct MapRow { arc: int, name: string, size: string, share: string, part: float, colour: color, opens: bool, partial: bool, spoken: string }
 export struct Label { x: length, y: length, w: length, text: string, more: string, centred: bool }
-export struct Crumb { index: int, name: string, spoken: string, here: bool }
 
 component DriveCard inherits Rectangle {
     in property <DriveItem> item;
@@ -40,30 +39,30 @@ component DriveCard inherits Rectangle {
     in property <bool> enabled;
     in property <bool> short;
     callback clicked();
-    height: short ? 54px : 78px; border-radius: 12px; border-width: T.strong && selected ? 2px : 0px; border-color: T.accent;
-    background: selected ? T.raised-2 : touch.has-hover ? T.raised : transparent;
-    animate background { duration: T.quick; }
+    height: short ? 58px : 82px;
     accessible-role: radio-button; accessible-label: item.spoken; accessible-checked: selected; accessible-checkable: true; accessible-enabled: enabled;
     accessible-action-default => { if root.enabled { root.clicked(); } }
+    Rectangle {
+        border-radius: T.r-card; border-width: T.strong && root.selected ? 2px : 0px; border-color: T.accent;
+        background: root.selected ? T.raised : touch.has-hover ? T.row-over : T.island;
+        animate background { duration: T.quick; easing: ease-out; }
+    }
     VerticalLayout {
-        padding: root.short ? 10px : 12px; padding-left: 14px; padding-right: 14px; spacing: root.short ? 8px : 6px;
+        padding: root.short ? 11px : 13px; padding-left: 14px; padding-right: 14px; spacing: root.short ? 9px : 7px;
         HorizontalLayout {
             spacing: 8px;
-            Text { text: root.item.letter; color: T.text; font-size: 14px; font-weight: 700; horizontal-stretch: 0; accessible-role: none; }
-            Text { text: root.item.label; color: T.text-2; font-size: 13px; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; accessible-role: none; }
+            Text { text: root.item.letter; color: T.text; font-size: T.strong-line; font-weight: T.semibold; horizontal-stretch: 0; vertical-alignment: center; accessible-role: none; }
+            Text { text: root.item.label; color: root.selected ? T.text : T.dim; font-size: T.body; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; accessible-role: none; }
         }
-        if !root.short: Text { text: root.item.free; color: T.text-3; font-size: 12px; overflow: elide; accessible-role: none; }
-        track := Rectangle {
-            height: 4px; border-radius: 2px; background: T.track;
-            Rectangle { x: 0; width: track.width * root.item.used; border-radius: 2px; background: root.selected ? T.accent : T.used; animate width { duration: T.slow; easing: ease-out; } }
-        }
+        if !root.short: Text { text: root.item.free; color: root.selected ? T.dim : T.faint; font-size: T.small; overflow: elide; accessible-role: none; }
+        Meter { share: root.item.used; colour: root.selected ? T.accent : T.used; }
     }
     keys := FocusScope {
         enabled: root.enabled && !Focusing.sheet;
         key-pressed(e) => { if e.text == Key.Return || e.text == " " { root.clicked(); return accept; } return reject; }
     }
     touch := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
-    Ring { on: keys.has-focus; r: 12px; out: 0px; }
+    Ring { on: keys.has-focus; r: T.r-card; out: 0px; }
 }
 
 component MapItem inherits Rectangle {
@@ -71,18 +70,17 @@ component MapItem inherits Rectangle {
     in property <bool> lit;
     callback open();
     callback hover(bool);
-    height: 46px; border-radius: 8px;
-    background: lit || touch.has-hover ? T.raised-2 : transparent;
+    // Without room for both, the name matters more than the share: the bar shows that already.
+    property <length> last: root.width < 220px ? 0px : 42px;
+    height: 48px; border-radius: T.r-row;
+    background: lit || touch.has-hover ? T.raised : transparent;
     accessible-role: button; accessible-label: item.spoken; accessible-enabled: item.opens;
     accessible-action-default => { root.open(); }
     Rectangle { x: 12px; y: 13px; width: 8px; height: 8px; border-radius: 4px; background: root.item.colour; }
-    Text { x: 30px; y: 6px; width: parent.width - 158px; text: root.item.name; color: root.item.opens ? T.text : T.text-2; font-size: 13px; overflow: elide; accessible-role: none; }
-    Text { x: parent.width - 124px; y: 6px; width: 66px; text: root.item.size; color: T.text; font-size: 13px; horizontal-alignment: right; accessible-role: none; }
-    Text { x: parent.width - 54px; y: 7px; width: 38px; text: root.item.share; color: T.text-3; font-size: 12px; horizontal-alignment: right; accessible-role: none; }
-    bar := Rectangle {
-        x: 30px; y: 32px; width: parent.width - 46px; height: 3px; border-radius: 1.5px; background: T.track;
-        Rectangle { x: 0; width: max(2px, bar.width * root.item.part); border-radius: 1.5px; background: root.item.colour; }
-    }
+    Text { x: 30px; y: 8px; width: parent.width - 116px - root.last; text: root.item.name; color: root.item.opens ? T.text : T.dim; font-size: T.body; font-weight: T.medium; overflow: elide; accessible-role: none; }
+    Text { x: parent.width - 84px - root.last; y: 8px; width: 72px; text: root.item.size; color: T.text; font-size: T.body; horizontal-alignment: right; accessible-role: none; }
+    if root.last > 0px: Text { x: parent.width - 54px; y: 9px; width: 42px; text: root.item.share; color: T.faint; font-size: T.small; horizontal-alignment: right; accessible-role: none; }
+    Meter { x: 30px; y: 34px; width: parent.width - 42px; height: 3px; least: 3px; moves: false; share: root.item.part; colour: root.item.colour; }
     keys := FocusScope {
         enabled: root.item.opens && !Focusing.sheet;
         key-pressed(e) => { if e.text == Key.Return || e.text == " " { root.open(); return accept; } return reject; }
@@ -93,7 +91,7 @@ component MapItem inherits Rectangle {
         clicked => { root.open(); }
         changed has-hover => { root.hover(self.has-hover); }
     }
-    Ring { on: keys.has-focus; r: 8px; out: 0px; }
+    Ring { on: keys.has-focus; r: T.r-row; out: 0px; }
 }
 
 component Tab inherits Rectangle {
@@ -101,18 +99,18 @@ component Tab inherits Rectangle {
     in property <string> count;
     in property <bool> on;
     in property <bool> enabled;
+    in property <length> pad;
     callback clicked();
     callback move(int);
     public function take-focus() { keys.focus(); }
-    height: 38px; horizontal-stretch: 0;
+    horizontal-stretch: 0;
     accessible-role: tab; accessible-label: count == "" ? text : text + ", " + count; accessible-item-selectable: true; accessible-item-selected: on; accessible-enabled: enabled;
     accessible-action-default => { if root.enabled { root.clicked(); } }
     HorizontalLayout {
-        padding-left: 11px; padding-right: 11px; spacing: 6px;
-        Text { text: root.text; color: root.on || touch.has-hover ? T.text : T.text-2; font-size: 14px; font-weight: 600; vertical-alignment: center; accessible-role: none; }
-        if root.count != "": Text { text: root.count; color: T.text-3; font-size: 12px; vertical-alignment: center; accessible-role: none; }
+        padding-left: root.pad; padding-right: root.pad; spacing: 6px;
+        Text { text: root.text; color: root.on || touch.has-hover ? T.text : T.dim; font-size: T.body; font-weight: T.medium; vertical-alignment: center; accessible-role: none; }
+        if root.count != "": Text { text: root.count; color: T.faint; font-size: T.small; vertical-alignment: center; accessible-role: none; }
     }
-    Rectangle { x: 11px; y: parent.height - 2px; width: parent.width - 22px; height: 2px; border-radius: 1px; background: root.on ? T.accent : transparent; animate background { duration: T.quick; } }
     keys := FocusScope {
         // One stop for the row of tabs; the arrow keys move along it.
         enabled: root.enabled && !Focusing.sheet;
@@ -127,32 +125,36 @@ component Tab inherits Rectangle {
         }
     }
     touch := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
-    Ring { on: keys.has-focus; r: 7px; out: -1px; }
+    Ring { on: keys.has-focus; r: root.height / 2; out: 0px; }
 }
 
 // A panel over the window. Escape, its button or a click beside it closes it.
 component Sheet inherits Rectangle {
     in property <string> title;
     in property <length> wide: 560px;
-    in property <bool> closes: true;
     callback close();
-    width: 100%; height: 100%; background: #000000b0;
+    property <bool> up;
+    width: 100%; height: 100%;
     forward-focus: keys;
-    init => { keys.focus(); }
-    TouchArea { clicked => { if root.closes { root.close(); } } }
+    init => { keys.focus(); root.up = true; }
+    Rectangle { background: root.up ? T.veil : T.veil.with-alpha(0); animate background { duration: T.glide; easing: ease-out; } }
+    TouchArea { clicked => { root.close(); } }
     panel := Rectangle {
-        width: min(root.wide, root.width - 32px); height: min(root.height - 32px, body.preferred-height + 76px);
-        background: T.sheet; border-radius: 18px; border-width: 1px; border-color: T.line;
+        width: min(root.wide, root.width - 32px); height: min(root.height - 32px, body.preferred-height + 88px);
+        y: (root.height - self.height) / 2 + (root.up ? 0px : 14px);
+        animate y { duration: T.glide; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        background: T.sheet; border-radius: T.r-sheet; border-width: T.edge; border-color: T.line;
+        drop-shadow-blur: 48px; drop-shadow-offset-y: 16px; drop-shadow-color: T.shadow;
         accessible-role: region; accessible-label: root.title;
         TouchArea { }
         keys := FocusScope {
             focus-on-tab-navigation: false;
-            key-pressed(e) => { if e.text == Key.Escape && root.closes { root.close(); return accept; } return reject; }
-            Text { x: 24px; y: 20px; width: parent.width - 80px; text: root.title; color: T.text; font-size: 18px; font-weight: 600; overflow: elide; }
-            if root.closes: IconButton { x: parent.width - 48px; y: 16px; on-sheet: true; icon: @image-url("icons/close.svg"); spoken: "Close"; clicked => { root.close(); } }
+            key-pressed(e) => { if e.text == Key.Escape { root.close(); return accept; } return reject; }
+            Text { x: 24px; y: 22px; width: parent.width - 80px; text: root.title; color: T.text; font-size: 18px; font-weight: T.semibold; overflow: elide; }
+            IconButton { x: parent.width - 50px; y: 17px; on-sheet: true; icon: @image-url("icons/close.svg"); spoken: "Close"; clicked => { root.close(); } }
             Scroll {
-                x: 24px; y: 58px; width: parent.width - 34px; height: parent.height - 74px;
-                body := VerticalLayout { padding-right: 14px; padding-left: 4px; padding-bottom: 6px; padding-top: 4px; spacing: 14px; @children }
+                x: 20px; y: 62px; width: parent.width - 40px; height: parent.height - 78px; aside: 13px;
+                body := VerticalLayout { padding: 4px; padding-bottom: 8px; spacing: 20px; @children }
             }
         }
     }
@@ -161,12 +163,12 @@ component Sheet inherits Rectangle {
 export component Main inherits Window {
     title: "DriveScope";
     icon: @image-url("mark.svg");
-    background: T.back;
+    background: T.desk;
     in property <length> least-width: 760px;
     in property <length> least-height: 560px;
     preferred-width: 1280px; preferred-height: 860px; min-width: least-width; min-height: least-height;
-    default-font-family: "Segoe UI Variable Text";
-    default-font-size: 13px;
+    default-font-family: T.family;
+    default-font-size: T.body;
 
     in property <string> version;
     in property <[DriveItem]> drives;
@@ -232,6 +234,7 @@ export component Main inherits Window {
 
     // Below these sizes the side panels, then the sidebar, give way to the view.
     property <bool> narrow: root.width < 1120px;
+    property <bool> tight: root.width < 940px && !root.tiny;
     property <bool> tiny: root.width < 740px;
     property <bool> low: root.height < 780px;
     out property <length> chart-width: stage.width;
@@ -292,24 +295,24 @@ export component Main inherits Window {
         // Large text in a small window scrolls as one page instead of squeezing the views out.
         Scroll { x: 0; y: 0; width: 100%; height: 100%; Rectangle { height: max(all.height, root.tiny ? 620px : 500px); HorizontalLayout {
             x: 0; y: 0; width: 100%; height: 100%;
-            padding: root.tiny ? 12px : 16px; spacing: root.narrow ? 20px : 28px;
-            if !root.tiny: Rectangle {
-                width: root.narrow ? 204px : 248px; border-radius: 16px; border-width: 1px; border-color: T.line;
+            padding: T.gap; spacing: root.narrow ? T.gap : 20px;
+            if !root.tiny: Island {
+                width: root.narrow ? 204px : 248px;
                 VerticalLayout {
-                    padding: 12px; padding-top: 22px; padding-bottom: 12px; spacing: 4px;
+                    padding: 10px; padding-top: 18px; spacing: 4px;
                     HorizontalLayout {
-                        padding-left: 12px; padding-bottom: root.low ? 14px : 26px; spacing: 12px;
-                        Image { source: @image-url("mark.svg"); width: 34px; height: 34px; accessible-role: none; }
-                        VerticalLayout {
-                            alignment: center;
-                            Text { text: "DriveScope"; color: T.text; font-size: 17px; font-weight: 600; }
-                            Text { text: "Storage analysis"; color: T.text-3; font-size: 12px; }
-                        }
+                        padding-left: 12px; padding-bottom: root.low ? 12px : 22px; spacing: 11px;
+                        Image { source: @image-url("mark.svg"); width: 30px; height: 30px; accessible-role: none; }
+                        Text { text: "DriveScope"; color: T.text; font-size: 17px; font-weight: T.semibold; vertical-alignment: center; }
                     }
-                    Text { text: "  Your drives"; color: T.text-3; font-size: 12px; font-weight: 600; height: 26px; }
-                    // Many drives scroll; the buttons below always stay in view.
+                    HorizontalLayout {
+                        padding-left: 14px; padding-right: 4px;
+                        Text { text: "Your drives"; color: T.faint; font-size: T.small; font-weight: T.medium; horizontal-stretch: 1; vertical-alignment: center; }
+                        IconButton { icon: @image-url("icons/refresh.svg"); spoken: "Refresh drives"; enabled: !root.busy; clicked => { root.refresh(); } hovered(on) => { root.say(on ? "Look for drives again" : ""); } }
+                    }
+                    // Many drives scroll; what is below always stays in view.
                     Scroll {
-                        max-height: cards.preferred-height; preferred-height: cards.preferred-height; min-height: 54px;
+                        max-height: cards.preferred-height; preferred-height: cards.preferred-height; min-height: 58px; aside: 8px;
                         accessible-role: radio-group; accessible-label: "Choose one drive";
                         cards := VerticalLayout {
                             spacing: 4px; alignment: start;
@@ -317,26 +320,27 @@ export component Main inherits Window {
                                 item: d; selected: i == root.selected; enabled: !root.busy; short: root.low;
                                 clicked => { root.choose(i); }
                             }
-                            if root.no-drives != "": Note { text: "  " + root.no-drives; }
+                            if root.no-drives != "": VerticalLayout { padding: 14px; padding-top: 4px; Note { text: root.no-drives; } }
                         }
                     }
-                    Rectangle { height: 8px; }
-                    Button { text: "Refresh drives"; enabled: !root.busy; clicked => { root.refresh(); } }
                     Rectangle { vertical-stretch: 1; }
-                    Text { text: "  Only on this computer"; color: T.text-2; font-size: 12px; }
-                    Text { text: "  No uploads"; color: T.text-3; font-size: 11px; }
+                    HorizontalLayout {
+                        padding-left: 14px; padding-right: 8px; padding-bottom: 6px; spacing: 9px;
+                        VerticalLayout { alignment: center; Icon { width: 16px; height: 16px; source: @image-url("icons/shield.svg"); colour: T.faint; } }
+                        Text { text: "Only on this computer"; color: T.faint; font-size: T.small; overflow: elide; vertical-alignment: center; }
+                    }
                     Button { text: "About DriveScope"; quiet: true; clicked => { root.about-open = true; } }
                 }
             }
             VerticalLayout {
-                padding-top: root.tiny ? 0px : 6px; spacing: 10px; horizontal-stretch: 1;
+                spacing: T.gap; horizontal-stretch: 1;
                 if root.tiny: HorizontalLayout {
                     spacing: 8px;
                     Rectangle {
-                        height: 34px; horizontal-stretch: 1;
+                        height: T.control; horizontal-stretch: 1;
                         HorizontalLayout {
-                            spacing: 8px;
-                            for d[i] in root.drives: Button { pad: 10px; text: d.letter; spoken: d.spoken; primary: i == root.selected; enabled: !root.busy; clicked => { root.choose(i); } }
+                            spacing: 6px;
+                            for d[i] in root.drives: Button { pad: 12px; text: d.letter; spoken: d.spoken; primary: i == root.selected; enabled: !root.busy; clicked => { root.choose(i); } }
                             IconButton { icon: @image-url("icons/refresh.svg"); spoken: "Refresh drives"; enabled: !root.busy; clicked => { root.refresh(); } }
                             Rectangle { }
                         }
@@ -344,45 +348,48 @@ export component Main inherits Window {
                     Button { text: "About"; quiet: true; spoken: "About DriveScope"; clicked => { root.about-open = true; } }
                 }
                 Rectangle {
-                    height: root.tiny ? 84px : 56px;
+                    height: root.tiny ? 84px : 54px;
                     VerticalLayout {
-                        x: 0; y: 0; width: root.tiny ? parent.width : parent.width - tools.preferred-width - 16px; height: root.tiny ? 44px : 56px; alignment: center;
-                        Text { text: root.heading; color: T.text; font-size: root.tiny ? 18px : 25px; font-weight: 600; overflow: elide; accessible-role: text; }
-                        Text { text: root.summary; color: T.text-2; font-size: 13px; overflow: elide; }
+                        x: root.tiny ? 2px : 6px; y: root.tiny ? 0px : 2px; width: root.tiny ? parent.width : parent.width - tools.preferred-width - 22px; height: root.tiny ? 44px : 52px; alignment: center; spacing: 3px;
+                        Text { text: root.heading; color: T.text; font-size: root.tiny ? 18px : T.title; font-weight: T.semibold; overflow: elide; accessible-role: text; }
+                        Text { text: root.summary; color: T.dim; font-size: T.body; overflow: elide; }
                     }
                     tools := HorizontalLayout {
-                        x: root.tiny ? 0px : parent.width - self.width; y: root.tiny ? 48px : 11px; height: 34px; width: min(self.preferred-width, parent.width); spacing: 8px;
-                        if !root.scanning: Switch { label: "Scan mode"; options: ["Quick", "Full"]; spoken: ["Quick scan", "Full scan"]; each: 58px; index: root.full ? 1 : 0; enabled: !root.busy; picked(i) => { root.set-full(i == 1); } }
-                        if !root.scanning: Button { text: "Options"; spoken: "Scan options and exclusions"; enabled: !root.busy; clicked => { root.options-open = true; } }
-                        if root.scanning: Button { text: root.paused ? "Resume" : "Pause"; enabled: !root.stopping; clicked => { root.pause(); } }
-                        Button { min-width: 108px; text: root.scan-text; primary: !root.busy; enabled: root.can-scan; clicked => { root.scan(); } }
+                        x: root.tiny ? 0px : parent.width - self.width; y: root.tiny ? 50px : 11px; height: T.control; width: min(self.preferred-width, parent.width); spacing: 8px;
+                        if !root.scanning: Segments { label: "Scan mode"; options: ["Quick", "Full"]; spoken: ["Quick scan", "Full scan"]; each: 62px; index: root.full ? 1 : 0; enabled: !root.busy; picked(i) => { root.set-full(i == 1); } }
+                        if !root.scanning && root.tight: IconButton { solid: true; icon: @image-url("icons/options.svg"); spoken: "Scan options and exclusions"; enabled: !root.busy; clicked => { root.options-open = true; } hovered(on) => { root.say(on ? "Scan options and exclusions" : ""); } }
+                        if !root.scanning && !root.tight: Button { icon: @image-url("icons/options.svg"); text: "Options"; spoken: "Scan options and exclusions"; enabled: !root.busy; clicked => { root.options-open = true; } }
+                        if root.scanning: Button { icon: root.paused ? @image-url("icons/play.svg") : @image-url("icons/pause.svg"); min-width: 100px; text: root.paused ? "Resume" : "Pause"; enabled: !root.stopping; clicked => { root.pause(); } }
+                        Button { min-width: 112px; icon: root.busy ? @image-url("icons/stop.svg") : @image-url("icons/search.svg"); text: root.scan-text; primary: !root.busy; enabled: root.can-scan; clicked => { root.scan(); } }
                     }
                 }
+                // The views, on one pill; the thumb slides to the one shown.
                 Rectangle {
                     height: 38px;
-                    Rectangle { y: parent.height - 1px; height: 1px; background: T.line; }
                     Flickable {
                         width: 100%; height: 100%; interactive: false; content-width: max(self.width, strip.preferred-width);
-                        strip := HorizontalLayout {
-                            alignment: start; accessible-role: tab-list;
-                            for t[i] in root.tab-names: tab := Tab {
-                                text: t; count: root.narrow ? "" : root.tab-counts[i]; on: i == root.tab; enabled: !root.busy || root.scanning;
-                                property <bool> wanted: root.tab-focus == i;
-                                changed wanted => { if self.wanted { self.take-focus(); root.tab-focus = -1; } }
-                                clicked => { root.set-tab(i); }
-                                move(by) => { root.move-tab(by); }
+                        pill := Rectangle {
+                            x: 0; width: strip.preferred-width; height: 38px; border-radius: 19px; background: T.well; border-width: T.edge; border-color: T.line;
+                            property <length> at; property <length> wide; property <bool> placed;
+                            Rectangle {
+                                x: pill.at; y: 3px; width: pill.wide; height: 32px; border-radius: 16px; background: T.thumb; border-width: T.strong ? 2px : 0px; border-color: T.accent;
+                                animate x, width { duration: pill.placed ? T.glide : 0ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
                             }
-                        }
-                    }
-                }
-                if root.crumbs.length > 0: Rectangle {
-                    height: 30px; clip: true;
-                    HorizontalLayout {
-                        spacing: 2px; alignment: start;
-                        for c[i] in root.crumbs: HorizontalLayout {
-                            spacing: 2px;
-                            if i > 0: Text { text: "›"; color: T.text-3; font-size: 15px; vertical-alignment: center; accessible-role: none; }
-                            Button { text: c.name; spoken: c.spoken; quiet: !c.here; pad: 10px; height: 30px; enabled: !root.busy; max-width: root.narrow ? 140px : 200px; clicked => { root.open-crumb(c.index); } }
+                            strip := HorizontalLayout {
+                                alignment: start; padding: 3px; accessible-role: tab-list;
+                                for t[i] in root.tab-names: tab := Tab {
+                                    text: t; count: root.narrow ? "" : root.tab-counts[i]; on: i == root.tab; enabled: !root.busy || root.scanning; pad: root.narrow ? 11px : 15px;
+                                    property <bool> wanted: root.tab-focus == i;
+                                    changed wanted => { if self.wanted { self.take-focus(); root.tab-focus = -1; } }
+                                    // The thumb moves when the tab does; it follows at once when only the sizes change.
+                                    changed on => { if self.on { pill.placed = true; pill.at = self.x; pill.wide = self.width; } }
+                                    changed x => { if self.on { pill.placed = false; pill.at = self.x; } }
+                                    changed width => { if self.on { pill.placed = false; pill.wide = self.width; } }
+                                    init => { if self.on { pill.at = self.x; pill.wide = self.width; } }
+                                    clicked => { root.set-tab(i); }
+                                    move(by) => { root.move-tab(by); }
+                                }
+                            }
                         }
                     }
                 }
@@ -391,29 +398,35 @@ export component Main inherits Window {
                     // The map keeps its place in every view, so its picture survives a look elsewhere.
                     map := Rectangle {
                         width: 100%; height: 100%; visible: root.tab == 0;
-                        property <length> side: root.has-map && !root.tiny ? (root.narrow ? 252px : 332px) : 0px;
-                        property <length> bar: root.has-map ? 42px : 0px;
+                        property <length> side: root.has-map && !root.tiny ? (root.width < 860px ? 204px : root.narrow ? 236px : 320px) : 0px;
+                        property <length> main: self.width - (side > 0px ? side + T.gap : 0px);
+                        // The way down and the map's own switches share a row when there is room.
+                        property <bool> stacked: main < 640px;
+                        property <length> bar: root.has-map ? (stacked ? 100px : 60px) : 0px;
+                        property <length> switches: 340px;
+                        Island { x: 0; width: map.main; }
+                        if root.has-map: Crumbs { x: T.pad; y: 14px; width: map.main - 2 * T.pad - (map.stacked ? 0px : map.switches + 8px); trail: root.crumbs; enabled: !root.busy; longest: map.stacked ? 110px : 140px; open(i) => { root.open-crumb(i); } }
                         if root.has-map: HorizontalLayout {
-                            x: 0; y: 0; height: 34px; width: parent.width; spacing: 12px; alignment: start;
-                            Switch { label: "Map style"; options: ["Sunburst", "Treemap"]; each: 84px; index: root.sunburst ? 0 : 1; picked(i) => { root.set-sunburst(i == 0); } }
-                            if root.sunburst: Switch { label: "Rings shown"; options: ["1", "2", "3", "4"]; spoken: ["1 ring", "2 rings", "3 rings", "4 rings"]; each: 32px; index: root.rings - 1; picked(i) => { root.set-rings(i + 1); } }
+                            x: map.stacked ? T.pad : map.main - T.pad - self.width; y: map.stacked ? 54px : 14px; height: T.control; width: min(self.preferred-width, map.main - 2 * T.pad); spacing: 8px; alignment: start;
+                            if root.sunburst: Segments { label: "Rings shown"; options: ["1", "2", "3", "4"]; spoken: ["1 ring", "2 rings", "3 rings", "4 rings"]; each: map.main < 380px ? 27px : 32px; index: root.rings - 1; picked(i) => { root.set-rings(i + 1); } }
+                            Segments { label: "Map style"; options: ["Sunburst", "Treemap"]; each: map.main < 380px ? 70px : 84px; index: root.sunburst ? 0 : 1; picked(i) => { root.set-sunburst(i == 0); } }
                         }
                         stage := Rectangle {
-                            x: 0; y: map.bar; width: map.width - (map.side > 0px ? map.side + 18px : 0px); height: map.height - map.bar - (root.map-note != "" && !root.tiny ? 40px : 0px); clip: true;
+                            x: T.pad; y: map.bar == 0px ? T.pad : map.bar; width: map.main - 2 * T.pad; height: map.height - self.y - (!root.has-map ? 48px : root.map-note != "" && !root.tiny ? 56px : T.pad); clip: true;
                             changed width => { root.chart-resized(); }
                             changed height => { root.chart-resized(); }
                             accessible-role: image; accessible-label: root.chart-spoken;
                             Image { width: 100%; height: 100%; source: root.chart; image-fit: fill; accessible-role: none; }
                             for l in root.labels: VerticalLayout {
                                 x: l.x; y: l.y; width: l.w;
-                                Text { height: 18px; text: l.text; color: T.on-chart; font-size: 12px; font-weight: 600; overflow: elide; horizontal-alignment: l.centred ? center : left; vertical-alignment: center; opacity: root.labels-on ? 1 : 0; accessible-role: none; animate opacity { duration: T.quick; } }
-                                if l.more != "": Text { text: l.more; color: T.on-chart; font-size: 11px; overflow: elide; opacity: root.labels-on ? 0.85 : 0; accessible-role: none; animate opacity { duration: T.quick; } }
+                                Text { height: 18px; text: l.text; color: T.on-chart; font-size: T.small; font-weight: T.medium; overflow: elide; horizontal-alignment: l.centred ? center : left; vertical-alignment: center; opacity: root.labels-on ? 1 : 0; accessible-role: none; animate opacity { duration: T.quick; } }
+                                if l.more != "": Text { text: l.more; color: T.on-chart; font-size: T.small; overflow: elide; opacity: root.labels-on ? 1 : 0; accessible-role: none; animate opacity { duration: T.quick; } }
                             }
                             if !root.has-map || root.sunburst: VerticalLayout {
-                                width: root.centre-width; x: (parent.width - self.width) / 2; y: 0; height: 100%; alignment: center; spacing: 2px;
-                                Text { text: root.centre-size; color: T.text; font-size: min(24px, max(13px, root.centre-width * 0.21)); font-weight: 600; horizontal-alignment: center; overflow: elide; accessible-role: none; }
-                                Text { text: root.centre-name; color: T.text-2; font-size: 13px; horizontal-alignment: center; overflow: elide; accessible-role: none; }
-                                if root.centre-hint != "" && root.centre-width >= 90px: Text { text: root.centre-hint; color: T.text-3; font-size: 11px; horizontal-alignment: center; overflow: elide; accessible-role: none; }
+                                width: root.centre-width; x: (parent.width - self.width) / 2; y: 0; height: 100%; alignment: center; spacing: root.has-map ? 2px : 4px;
+                                Text { text: root.centre-size; color: T.text; font-size: root.has-map ? min(22px, max(13px, root.centre-width * 0.19)) : min(T.huge, root.centre-width * 0.24); font-weight: root.has-map ? T.semibold : T.medium; horizontal-alignment: center; overflow: elide; accessible-role: none; }
+                                Text { text: root.centre-name; color: T.dim; font-size: T.body; horizontal-alignment: center; overflow: elide; accessible-role: none; }
+                                if root.centre-hint != "" && root.centre-width >= 90px: Text { text: root.centre-hint; color: T.faint; font-size: T.small; horizontal-alignment: center; overflow: elide; accessible-role: none; }
                             }
                             keys := FocusScope {
                                 enabled: root.has-map && root.tab == 0 && !Focusing.sheet;
@@ -440,15 +453,15 @@ export component Main inherits Window {
                                 changed has-hover => { if !self.has-hover { root.chart-leave(); } }
                             }
                         }
-                        if !root.has-map && root.map-empty != "": Text { x: 0; y: parent.height - 24px; width: parent.width; text: root.map-empty; color: T.text-3; font-size: 13px; horizontal-alignment: center; }
-                        if root.map-note != "" && !root.tiny: Note { x: 0; y: parent.height - 34px; width: stage.width; height: 34px; text: root.map-note; overflow: elide; vertical-alignment: top; }
-                        if map.side > 0px: Rectangle {
-                            x: map.width - map.side; y: root.narrow ? map.bar : 0px; width: map.side; height: map.height - self.y; border-radius: 16px; border-width: 1px; border-color: T.line;
+                        if !root.has-map && root.map-empty != "": Text { x: T.pad; y: min(parent.height - 40px, stage.y + stage.height / 2 + T.gauge + 28px); width: parent.width - 2 * T.pad; text: root.map-empty; color: T.faint; font-size: T.body; horizontal-alignment: center; }
+                        if root.map-note != "" && !root.tiny: Note { x: T.pad + 2px; y: parent.height - 46px; width: stage.width - 4px; height: 34px; text: root.map-note; overflow: elide; vertical-alignment: top; }
+                        if map.side > 0px: Island {
+                            x: map.width - map.side; y: 0; width: map.side; height: map.height;
                             VerticalLayout {
-                                padding: 10px; padding-top: 14px; spacing: 8px;
-                                Text { text: "  In this folder"; color: T.text; font-size: 14px; font-weight: 600; accessible-role: text; }
+                                padding: 10px; padding-top: 20px; spacing: 8px;
+                                HorizontalLayout { padding-left: 10px; padding-bottom: 4px; Heading { text: "In this folder"; } }
                                 Scroll {
-                                    vertical-stretch: 1;
+                                    vertical-stretch: 1; aside: 8px;
                                     for r in root.rows: MapItem {
                                         item: r; lit: r.arc >= 0 && r.arc == root.lit;
                                         open => { root.open-arc(r.arc); }
@@ -473,6 +486,7 @@ export component Main inherits Window {
                     }
                     if root.tab >= 2 && root.tab <= 5: Lists {
                         width: 100%; height: 100%;
+                        trail: root.crumbs; open-crumb(i) => { root.open-crumb(i); }
                         lines: Listing.lines; checks: Listing.checks; busy: root.busy; files: Listing.files; dated: Listing.dated; fixed-size: Listing.fixed-size;
                         query <=> Listing.query; search-hint: Listing.search-hint; kind: Listing.kind; least: Listing.least; age: Listing.age; sort: Listing.sort; top <=> Listing.top;
                         note: Listing.note; place: Listing.place; place-about: Listing.place-about; can-review: Listing.can-review; can-explore: Listing.can-explore; can-export: Listing.can-export; export-text: Listing.export-text;
@@ -508,91 +522,114 @@ export component Main inherits Window {
                         hint(t) => { root.say(t); }
                     }
                 }
+                // What the program is doing, and more about what is pointed at.
                 Rectangle {
-                    height: 42px;
-                    if root.progress >= 0: Rectangle { x: 0; y: 0; height: 2px; width: parent.width; background: T.track; Rectangle { x: 0; width: parent.width * root.progress; background: root.paused ? T.used : T.accent; animate width { duration: T.slow; } } }
-                    HorizontalLayout {
-                        y: 6px; height: 18px; spacing: 12px;
-                        Text { text: root.status; color: T.text-2; font-size: 13px; overflow: elide; horizontal-stretch: 1; accessible-role: text; }
-                        Text { text: root.elapsed; color: T.text-3; font-size: 12px; }
+                    height: 40px;
+                    Rectangle {
+                        x: 6px; y: 5px; width: 8px; height: 8px; border-radius: 4px;
+                        background: root.paused ? T.warn : root.busy ? T.accent : T.used;
                     }
-                    Text { y: 24px; width: parent.width; text: root.hint != "" ? root.hint : root.detail-line; color: T.text-3; font-size: 12px; overflow: elide; accessible-role: text; }
+                    Text { x: 24px; y: 0; width: parent.width - 24px - time.width - 18px - (root.progress >= 0 && root.tab != 0 ? 152px : 0px); height: 18px; text: root.status; color: T.dim; font-size: T.body; font-weight: T.medium; overflow: elide; vertical-alignment: center; accessible-role: text; }
+                    // How far a full scan is, as well as can be told. The Map tab has the large gauge instead.
+                    if root.progress >= 0 && root.tab != 0: Meter { x: parent.width - time.width - 6px - 152px; y: 7px; width: 140px; share: root.progress; colour: root.paused ? T.used : T.accent; }
+                    time := Text { x: parent.width - self.width - 6px; y: 0; height: 18px; text: root.elapsed; color: T.faint; font-size: T.small; vertical-alignment: center; }
+                    Text { x: 24px; y: 20px; width: parent.width - 30px; height: 18px; text: root.hint != "" ? root.hint : root.detail-line; color: T.faint; font-size: T.small; overflow: elide; vertical-alignment: center; accessible-role: text; }
                 }
             }
         } } }
         if root.notice != "": Rectangle {
-            x: (parent.width - self.width) / 2; y: parent.height - self.height - 20px; width: min(620px, parent.width - 40px); height: words.preferred-height + 24px;
-            background: T.raised-2; border-radius: 12px; border-width: 1px; border-color: T.warn.with-alpha(0.6);
+            property <bool> up;
+            init => { self.up = true; }
+            x: (parent.width - self.width) / 2; width: min(620px, parent.width - 40px); height: max(48px, words.preferred-height + 28px); y: parent.height - self.height - (self.up ? 24px : 8px);
+            animate y { duration: T.glide; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+            background: T.pop; border-radius: min(24px, self.height / 2); border-width: T.edge; border-color: T.line;
+            drop-shadow-blur: 32px; drop-shadow-offset-y: 10px; drop-shadow-color: T.shadow;
             accessible-role: region; accessible-label: "Message";
-            words := Text { x: 16px; width: parent.width - 64px; text: root.notice; color: T.text; font-size: 13px; wrap: word-wrap; }
-            IconButton { x: parent.width - 40px; icon: @image-url("icons/close.svg"); spoken: "Dismiss notification"; clicked => { root.dismiss(); } }
+            words := Text { x: 22px; width: parent.width - 74px; text: root.notice; color: T.text; font-size: T.body; wrap: word-wrap; }
+            IconButton { x: parent.width - 42px; icon: @image-url("icons/close.svg"); spoken: "Dismiss notification"; clicked => { root.dismiss(); } }
         }
         if root.options-open: Sheet {
             title: "Scan options";
             close => { root.options-open = false; all.focus(); }
             VerticalLayout {
-                spacing: 6px;
+                spacing: 8px;
                 Heading { text: "Scan location"; }
                 HorizontalLayout {
                     spacing: 8px;
-                    Text { text: root.scope-text; color: T.text-2; font-size: 13px; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
-                    if root.scoped: Button { on-sheet: true; text: "Entire drive"; enabled: !root.busy; clicked => { root.reset-scope(); } }
-                    Button { on-sheet: true; text: "Choose folder"; enabled: !root.busy && root.selected >= 0; clicked => { root.choose-scope(); } }
+                    Text { text: root.scope-text; color: T.dim; font-size: T.body; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+                    if root.scoped: Button { on-sheet: true; quiet: true; text: "Entire drive"; enabled: !root.busy; clicked => { root.reset-scope(); } }
+                    Button { on-sheet: true; text: "Choose folder…"; enabled: !root.busy && root.selected >= 0; clicked => { root.choose-scope(); } }
                 }
                 Note { text: root.mode-note; }
             }
             VerticalLayout {
-                spacing: 6px;
+                spacing: 8px;
                 HorizontalLayout {
                     spacing: 8px;
                     Heading { text: "Excluded folders"; horizontal-stretch: 1; vertical-alignment: center; }
-                    Button { on-sheet: true; text: "Add exclusion"; enabled: !root.busy && root.selected >= 0; clicked => { root.add-exclusion(); } }
+                    Button { on-sheet: true; text: "Add exclusion…"; enabled: !root.busy && root.selected >= 0; clicked => { root.add-exclusion(); } }
                 }
-                for e[i] in root.exclusions: HorizontalLayout {
-                    spacing: 8px;
-                    Text { text: e; color: T.text-2; font-size: 13px; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
-                    Button { on-sheet: true; text: "Remove"; spoken: "Remove exclusion " + e; enabled: !root.busy; clicked => { root.remove-exclusion(i); } }
+                if root.exclusions.length > 0: Rectangle {
+                    background: T.island; border-radius: T.r-card; border-width: T.edge; border-color: T.line;
+                    VerticalLayout {
+                        padding: 6px; padding-left: 14px; padding-right: 6px; spacing: 2px;
+                        for e[i] in root.exclusions: HorizontalLayout {
+                            spacing: 8px;
+                            Text { text: e; color: T.text; font-size: T.body; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+                            Button { on-sheet: true; quiet: true; text: "Remove"; spoken: "Remove exclusion " + e; enabled: !root.busy; clicked => { root.remove-exclusion(i); } }
+                        }
+                    }
                 }
                 Note { text: root.exclusions.length == 0 ? "None. Exclusions are saved on this computer for each drive and apply to the next scan." : "Exclusions are saved on this computer for each drive. Changes apply to the next scan."; }
-                if root.options-notice != "": Text { text: root.options-notice; color: T.text; font-size: 12px; wrap: word-wrap; }
+                if root.options-notice != "": Text { text: root.options-notice; color: T.text; font-size: T.small; wrap: word-wrap; }
             }
             VerticalLayout {
-                spacing: 4px;
-                Check { on-sheet: true; text: "Remember finished scans on this PC"; spoken: self.text; checked: root.remember; toggled(on) => { root.set-remember(on); } }
+                spacing: 6px;
+                Toggle { text: "Remember finished scans on this PC"; checked: root.remember; toggled(on) => { root.set-remember(on); } }
                 Note { text: "Keeps a summary of each finished scan, with folder names, so the next scan can show what changed. The newest 20 per drive stay on this PC and are never uploaded. Turning this off does not delete what is already kept: use Clear history on the Overview page."; }
             }
         }
         if root.about-open: Sheet {
-            title: "About DriveScope"; wide: 520px;
+            title: "About DriveScope"; wide: 500px;
             close => { root.about-open = false; root.licences-open = false; all.focus(); }
+            HorizontalLayout {
+                spacing: 14px;
+                Image { source: @image-url("mark.svg"); width: 44px; height: 44px; accessible-role: none; }
+                VerticalLayout {
+                    alignment: center; spacing: 3px;
+                    Heading { text: "Version " + root.version; }
+                    Note { text: "Apache License 2.0"; color: T.dim; }
+                }
+            }
             VerticalLayout {
-                spacing: 6px;
-                Text { text: "Version " + root.version; color: T.text; font-size: 14px; font-weight: 600; }
-                Note { text: "Shows what uses the space on a drive. Everything stays on this computer: no uploads, no telemetry, and file contents are never read. The only change it can make is moving files you select to the Recycle Bin, after you confirm."; color: T.text-2; }
-                Note { text: "Apache License 2.0. Scans one drive at a time; links and items that cannot be read are skipped."; }
-                Note { text: "Zoom: Ctrl and +, − or 0."; }
+                spacing: 10px;
+                Text { text: "Shows what uses the space on a drive. Everything stays on this computer: no uploads, no telemetry, and file contents are never read. The only change it can make is moving files you select to the Recycle Bin, after you confirm."; color: T.dim; font-size: T.body; wrap: word-wrap; }
+                Note { text: "Scans one drive at a time; links and items that cannot be read are skipped. Zoom with Ctrl and +, − or 0."; }
             }
             HorizontalLayout { alignment: center; AboutSlint { } }
-            HorizontalLayout { alignment: start; Button { on-sheet: true; text: root.licences-open ? "Hide licences" : "Licences of the parts used"; clicked => { root.licences-open = !root.licences-open; } } }
-            if root.licences-open: Note { text: root.licences; font-size: 11px; }
+            HorizontalLayout { alignment: center; Button { on-sheet: true; text: root.licences-open ? "Hide licences" : "Licences of the parts used"; clicked => { root.licences-open = !root.licences-open; } } }
+            if root.licences-open: Note { text: root.licences; }
         }
         if root.result-open: Sheet {
             title: root.result-title;
             close => { root.close-result(); all.focus(); }
-            VerticalLayout {
-                spacing: 8px;
-                for f in root.result-facts: HorizontalLayout {
-                    spacing: 14px; accessible-role: text; accessible-label: f.label + ": " + f.value;
-                    Text { text: f.label; color: T.text-2; font-size: 13px; horizontal-stretch: 1; max-width: 200px; wrap: word-wrap; accessible-role: none; }
-                    Text { text: f.value; color: f.warn ? T.warn : T.text; font-size: 13px; font-weight: f.warn ? 400 : 600; wrap: word-wrap; horizontal-stretch: 2; accessible-role: none; }
+            Rectangle {
+                background: T.island; border-radius: T.r-card; border-width: T.edge; border-color: T.line;
+                VerticalLayout {
+                    padding: 16px; spacing: 10px;
+                    for f in root.result-facts: HorizontalLayout {
+                        spacing: 14px; accessible-role: text; accessible-label: f.label + ": " + f.value;
+                        Text { text: f.label; color: T.dim; font-size: T.body; horizontal-stretch: 1; max-width: 200px; wrap: word-wrap; accessible-role: none; }
+                        Text { text: f.value; color: f.warn ? T.warn : T.text; font-size: T.body; font-weight: f.warn ? 400 : T.medium; wrap: word-wrap; horizontal-stretch: 2; horizontal-alignment: right; accessible-role: none; }
+                    }
                 }
             }
-            if root.result-note != "": Note { text: root.result-note; color: T.text-2; }
+            if root.result-note != "": Note { text: root.result-note; color: T.dim; }
             HorizontalLayout {
-                spacing: 8px; alignment: start;
+                spacing: 8px; alignment: end;
+                if root.result-log: Button { on-sheet: true; quiet: true; text: "Show cleanup log"; clicked => { root.show-log(); } }
                 Button { on-sheet: true; text: "Open Recycle Bin"; clicked => { root.open-bin(); } }
-                if root.result-log: Button { on-sheet: true; text: "Show cleanup log"; clicked => { root.show-log(); } }
-                Button { on-sheet: true; text: "Dismiss"; primary: true; clicked => { root.close-result(); all.focus(); } }
+                Button { on-sheet: true; text: "Done"; primary: true; clicked => { root.close-result(); all.focus(); } }
             }
         }
     }
