@@ -201,11 +201,11 @@ impl Window {
                 let want = text.chars().count() as f64 * 7.4 + 8.0;
                 let fit = chart::label_width(a, &r, want, 15.0)?;
                 let (angle, d) = ((a.start + a.end) / 2.0, r.mid(a.ring));
-                Some(Label { x: (w / 2.0 + d * angle.sin() - fit / 2.0) as f32, y: (h / 2.0 - d * angle.cos() - 9.0) as f32, w: fit as f32, text: text.into(), more: SharedString::new(), centred: true })
+                Some(Label { x: (w / 2.0 + d * angle.sin() - fit / 2.0) as f32, y: (h / 2.0 - d * angle.cos() - 9.0) as f32, w: fit as f32, text: format::name(text), more: SharedString::new(), centred: true })
             }).collect()
         } else {
             v.arcs.iter().zip(&v.rects).filter(|(_, r)| r.readable()).map(|(a, r)| Label {
-                x: r.x.round() as f32 + 9.0, y: r.y.round() as f32 + 6.0, w: r.w as f32 - 20.0, text: a.tile.name.as_str().into(),
+                x: r.x.round() as f32 + 9.0, y: r.y.round() as f32 + 6.0, w: r.w as f32 - 20.0, text: format::name(&a.tile.name),
                 more: format!("{} · {}", format::size(a.tile.size), format::percent(a.share)).into(), centred: false,
             }).collect()
         };
@@ -229,7 +229,7 @@ impl Window {
             Some(i) => (v.arcs[i].tile.name.clone(), v.arcs[i].tile.size, format!("{} of {}", format::percent(v.arcs[i].share), node.name)),
             None => (node.name.to_string(), node.size, node.parent.map_or(String::new(), |p| format!("Up to {}", tree.nodes[p as usize].name))),
         };
-        ui.set_centre_name(name.into());
+        ui.set_centre_name(format::name(&name));
         ui.set_centre_size(format::size(size).into());
         ui.set_centre_hint(hint.into());
         ui.set_hint(shown.map_or(SharedString::new(), |i| {
@@ -266,7 +266,7 @@ impl Window {
             let does = match a.tile.kind { Kind::Folder => ". Opens the folder", Kind::File => ". Shows the file in Explorer", _ => "" };
             let colour = match self.contrast.get() { Some(c) => c.text, None => chart::hue(a.tile.kind, a.branch) };
             MapRow {
-                arc: i as i32, spoken: format!("{}{does}", Window::spoken(&v, i)).into(), name: a.tile.name.as_str().into(), size: format::size(a.tile.size).into(), share: format::percent(a.share).into(),
+                arc: i as i32, spoken: format!("{}{does}", Window::spoken(&v, i)).into(), name: format::name(&a.tile.name), size: format::size(a.tile.size).into(), share: format::percent(a.share).into(),
                 part: (a.share / most) as f32, colour: rgb(colour), opens: a.can_act(), partial: a.tile.partial,
             }
         }).collect());
@@ -457,7 +457,7 @@ impl Window {
     /// The folders above the view: the way down to the folder shown.
     pub fn crumbs(&self) {
         let v = self.view.borrow();
-        let crumb = |index: i32, name: &str, spoken: &str, here: bool| crate::Crumb { index, name: name.into(), spoken: spoken.into(), here };
+        let crumb = |index: i32, name: &str, spoken: &str, here: bool| crate::Crumb { index, name: format::name(name), spoken: spoken.into(), here };
         let mut out = Vec::new();
         if v.tab == FOLDERS && (v.detail.is_some() || v.node.is_some()) {
             out.push(crumb(-1, "All folders", "All folders", false));

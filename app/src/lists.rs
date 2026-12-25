@@ -130,7 +130,7 @@ fn line(v: &View, r: &Row) -> Line {
     let size = r.size.map_or("Unknown".into(), format::size);
     Line {
         spoken: format!("{}, {size}. {about}", r.name).into(),
-        name: r.name.as_str().into(),
+        name: format::name(&r.name),
         path: r.path.as_str().into(),
         date: r.modified.filter(|_| file).map_or(SharedString::new(), |m| format!("Modified {}", when::date(m)).into()),
         tags: tags.join(" · ").into(),

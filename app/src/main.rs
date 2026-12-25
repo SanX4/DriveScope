@@ -54,6 +54,8 @@ use window::Window;
 
 slint::include_modules!();
 
+const LICENCES: &str = "DriveScope is under the Apache License 2.0. Its window is drawn by Slint, used under the Slint Royalty-free Desktop, Mobile, and Web Applications License 2.0. The other Rust packages in it (among them winit, AccessKit, tiny-skia, trash, rfd, serde_json, regex-lite and windows-sys) are under the MIT, Apache 2.0, BSD, Zlib, Unicode and similar permissive licences. THIRD-PARTY-LICENSES.txt, next to the installed program and in the source code at github.com/SanX4/DriveScope, names every package and holds the licence texts.";
+
 /// The folder every version has used, so settings, scan history and the cleanup log carry over.
 fn data_dir() -> std::path::PathBuf {
     #[cfg(feature = "verify-hooks")]
@@ -160,6 +162,7 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     let ui = Main::new()?;
     ui.set_version(SharedString::from(env!("CARGO_PKG_VERSION")));
+    ui.set_licences(LICENCES.into());
     let w = Window::new(&ui, state::App::new(data_dir()));
     wire(&ui, &w);
     w.start();

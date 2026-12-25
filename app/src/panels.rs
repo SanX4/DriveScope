@@ -25,7 +25,7 @@ fn signed_count(n: i64) -> String {
     }
 }
 fn change(m: &history::Moved) -> ChangeLine {
-    ChangeLine { name: m.name().into(), amount: history::amount(m.delta, m.bound()).into(), share: m.share() as f32, grew: m.delta > 0, bound: m.bound(), partial: m.partial, about: m.describe().into() }
+    ChangeLine { name: format::name(m.name()), amount: history::amount(m.delta, m.bound()).into(), share: m.share() as f32, grew: m.delta > 0, bound: m.bound(), partial: m.partial, about: format::name(&m.describe()) }
 }
 
 impl Window {
