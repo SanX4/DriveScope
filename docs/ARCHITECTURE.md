@@ -14,6 +14,7 @@ Detailed behaviour, limits and developer notes. For installing the app see the [
 - [Interface and accessibility](#interface-and-accessibility)
 - [Installer](#installer)
 - [Development and tests](#development-and-tests)
+- [The native window](#the-native-window)
 
 ## Scanning
 
@@ -157,4 +158,17 @@ The build commands are in the [README](../README.md#build-from-source).
 - Tests that mount discs and virtual disks are opt-in: set `DRIVESCOPE_TEST_ISO=1`, or set `DRIVESCOPE_TEST_VHD=1` in an elevated shell.
 - `npm run verify-ui` builds the program with the `verify-hooks` feature, which scripts the dialogs and the recycle and adds fixture drives, and drives its real window over WebView2's debugging port. Scans, stored files and file checks are real; it does not recycle your files or open Explorer. The shipped build has none of these hooks.
 - `powershell -NoProfile -ExecutionPolicy Bypass -File build/verify-installer.ps1 [-OldSetup <1.6.1 Setup>]` runs real install, reinstall, uninstall and upgrade checks in a disposable folder, and removes it afterwards. It refuses to run if DriveScope is already installed.
-- `node build/third-party-licenses.js` rewrites `THIRD-PARTY-LICENSES.txt` after the Rust dependencies change.
+- `node build/third-party-licenses.js` rewrites `THIRD-PARTY-LICENSES.txt` after the Rust dependencies change; with `app` after it, the native window's list.
+
+## The native window
+
+`app/` holds a second interface for the same program, written in Rust with [Slint](https://slint.dev). It draws its own window, so no WebView2 processes run beside it. It is not in a release yet.
+
+- It uses the scan engine and the file rules of the released app directly: `native/drivescope-scan`, and the modules of `src-tauri/src` that hold the scan, stored files, protected places, checks before recycling and CSV reports. A rule changed there changes in both.
+- The logic that the released interface has in JavaScript (filters, folder tree, maps, breakdown, history, explainer) is ported to Rust. `node build/ui-vectors.js` records the JavaScript answers in `test/vectors/ui.json`, and the Rust tests must give the same ones.
+- `app/ui` describes the window and `app/src` fills it. The map is drawn into a picture with tiny-skia. Its style and number of rings are kept in `view-settings.json` beside the other stored files.
+- Every colour, size, corner and length of time is in `app/ui/theme.slint`; the map takes its colours from there too. The tests in `app/src/theme.rs` fail when text on any of those colours falls below the WCAG AA contrast.
+- The sunburst moves as one object: `app/src/morph.rs` matches every arc to itself in the next layout and carries it there. The window asks for one picture per frame it shows, and none while the map is still. With reduced motion each change is immediate.
+- `npm run start:native` runs it. `npm run build:native` writes `release/DriveScope-<version>-Native-Setup.exe` and `-Native-Portable.exe`; the setup program has the identity of the released one, so it replaces an installed DriveScope.
+- `app/vendor/parley_engine` leaves out 3 MB of word dictionaries; see its `CHANGES.md`.
+- The `verify-hooks` feature gives it the same scripted dialogs and simulated recycle as the released app's tests.

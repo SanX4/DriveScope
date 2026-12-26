@@ -128,7 +128,7 @@ pub fn merge_measured(applications: &[Value], measured: &[Value]) -> Vec<Value> 
 
 /// Runs the inventory script (at most 25 seconds) and returns the normalised entries.
 pub fn inventory() -> Result<Vec<Value>, String> {
-    let mut child = Command::new("powershell.exe")
+    let mut child = Command::new(format!("{}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", crate::shell::windows_dir()))
         .args(["-NoProfile", "-NonInteractive", "-Command", include_str!("inventory.ps1")])
         .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())
