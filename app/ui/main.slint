@@ -417,13 +417,16 @@ export component Main inherits Window {
                         }
                         stage := Rectangle {
                             x: T.pad; y: map.bar == 0px ? T.pad : map.bar; width: map.main - 2 * T.pad; height: map.height - self.y - (!root.has-map ? 48px : root.map-note != "" && !root.tiny ? 56px : T.pad); clip: true;
+                            // On a display with another scale the size may be the same while the picture needs other pixels.
+                            property <length> pixel: 1phx;
+                            changed pixel => { root.chart-resized(); }
                             changed width => { root.chart-resized(); }
                             changed height => { root.chart-resized(); }
                             accessible-role: image; accessible-label: root.chart-spoken;
                             Image {
                                 // The round charts are drawn no larger than the square they fill, on whole pixels of the screen.
                                 property <bool> round: !root.has-map || root.sunburst;
-                                width: round ? min(parent.width, parent.height) : parent.width; height: round ? self.width : parent.height;
+                                width: round ? floor(min(parent.width, parent.height) / 1phx) * 1phx : parent.width; height: round ? self.width : parent.height;
                                 x: floor((parent.width - self.width) / 2 / 1phx) * 1phx; y: floor((parent.height - self.height) / 2 / 1phx) * 1phx;
                                 source: root.moving ? root.chart-frame(animation-tick()) : root.chart; image-fit: fill; accessible-role: none;
                             }
