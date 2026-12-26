@@ -176,7 +176,7 @@ window.driveScope.progress(data => {
   state.paused = Boolean(data.paused) && !data.done;
   renderStats();
   const seconds = Math.floor(data.elapsed/1000); $('elapsed').textContent = `${Math.floor(seconds/60)}m ${seconds%60}s`;
-  if (data.done) {state.running = false; state.stopping = false; state.paused = false; $('activity').hidden = true; $('status').textContent = `${data.cancelled ? 'Stopped · partial results' : 'Scan complete'} · ${plural(data.skipped,'item')} could not be read · ${plural(data.links,'link')} skipped${data.hardlinks ? ` · ${plural(data.hardlinks,'hardlink name')} counted once` : ''}${data.containers ? ' · Windows\' container copy left out' : ''}`; drawDrives(); renderBreakdown(); if (!data.cancelled) {refreshBin(); refreshHistory();} refreshExplained();}
+  if (data.done) {state.running = false; state.stopping = false; state.paused = false; $('activity').hidden = true; $('status').textContent = `${data.cancelled ? 'Stopped · partial results' : 'Scan complete'} · ${plural(data.skipped,'item')} could not be read · ${plural(data.links,'link')} skipped${data.containers ? ' · Windows\' container copy left out' : ''}${data.hardlinks ? ` · ${plural(data.hardlinks,'hardlink name')} counted once` : ''}`; drawDrives(); renderBreakdown(); if (!data.cancelled) {refreshBin(); refreshHistory();} refreshExplained();}
   else if (state.paused) {$('status').textContent = 'Paused · '+data.current; $('status').title = data.current; $('activity').classList.add('paused');}
   else {$('activity').classList.remove('paused'); $('status').textContent = 'Scanning '+data.current; $('status').title = data.current;}
   if (data.light) {controls(); return;}
