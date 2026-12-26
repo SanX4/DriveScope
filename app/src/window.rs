@@ -578,11 +578,11 @@ impl Window {
             return self.show();
         }
         let mut line = format!("{} · {} · {} could not be read · {} skipped", if stats.cancelled { "Stopped · partial results" } else { "Scan complete" }, plural(stats.files, "file"), plural(stats.skipped, "item"), plural(stats.links, "link"));
-        if stats.hardlinks > 0 {
-            line += &format!(" · {} counted once", plural(stats.hardlinks, "hardlink name"));
-        }
         if stats.containers > 0 {
             line += " · Windows' container copy left out";
+        }
+        if stats.hardlinks > 0 {
+            line += &format!(" · {} counted once", plural(stats.hardlinks, "hardlink name"));
         }
         ui.set_status(line.into());
         self.show();
