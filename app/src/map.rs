@@ -111,9 +111,9 @@ impl Window {
             return None;
         }
         let scale = ui.window().scale_factor() as f64;
-        // A round chart needs no more than its square.
-        let (across, down) = if v.sunburst || v.tree.is_none() { (w.min(h), w.min(h)) } else { (w, h) };
-        let (pw, ph) = ((across * scale).round() as u32, (down * scale).round() as u32);
+        // A round chart needs no more than its square, in whole pixels.
+        let side = (w.min(h) * scale + 0.01).floor();
+        let (pw, ph) = if v.sunburst || v.tree.is_none() { (side as u32, side as u32) } else { ((w * scale).round() as u32, (h * scale).round() as u32) };
         // Drawn straight into the picture that is shown, so no frame copies its pixels.
         let mut picture = SharedPixelBuffer::<slint::Rgba8Pixel>::new(pw, ph);
         let mut pm = tiny_skia::PixmapMut::from_bytes(picture.make_mut_bytes(), pw, ph)?;
