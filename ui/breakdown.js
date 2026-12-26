@@ -14,7 +14,9 @@ function reconcile(drive, stats, bin = null) {
   const reasons = [];
   if (stats.skipped) reasons.push(`${stats.skipped.toLocaleString()} items could not be read`);
   if (stats.links) reasons.push(`${stats.links.toLocaleString()} links were skipped`);
-  if (stats.excluded) reasons.push(`${stats.excluded.toLocaleString()} excluded items`);
+  const excluded = (stats.excluded || 0) - (stats.containers || 0);
+  if (excluded > 0) reasons.push(`${excluded.toLocaleString()} excluded items`);
+  if (stats.containers) reasons.push('Windows\' container copy of WinSxS was left out: reading it uses up memory until a restart');
   if (stats.hardlinks) reasons.push(`${stats.hardlinks.toLocaleString()} extra hardlink names counted once`);
   if (stats.hardlinksUnchecked) reasons.push('hardlinks past the tracking limit were counted by name');
   // Both engines report cloud-only files; only the native engine reports allocated (on-disk) bytes.

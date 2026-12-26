@@ -28,7 +28,7 @@ Detailed behaviour, limits and developer notes. For installing the app see the [
 
 ### The scan engine
 
-One engine, written in Rust (`native/drivescope-scan`), runs on its own thread inside the program. It asks Windows for each folder's listing in bulk and gets names, sizes, dates, attributes and file IDs without opening any file. It opens folders only, to list them, and never opens a file for its data. The same engine also builds as a command-line program, `drivescope-scan.exe`, which the tests and the benchmark use.
+One engine, written in Rust (`native/drivescope-scan`), runs on its own thread inside the program. It asks Windows for each folder's listing in bulk and gets names, sizes, dates, attributes and file IDs without opening any file. It opens folders only, to list them, and never opens a file for its data. On a local NTFS drive it opens each folder by the file ID from its parent's listing, because Windows opens the folders of one parent by path one after another. A folder opened that way is used only if it is not a link and lies at the expected path; otherwise the engine opens it by path, as on other drives. The same engine also builds as a command-line program, `drivescope-scan.exe`, which the tests and the benchmark use.
 
 Junctions, symbolic links and Windows app-execution aliases (the `WindowsApps` shortcuts) are skipped. Windows lists cloud-sync folders such as OneDrive and Phone Link as links, although they are ordinary folders; they are read, and links are told from ordinary folders by asking for each entry's real type.
 

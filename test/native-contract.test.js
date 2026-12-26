@@ -41,6 +41,15 @@ test('the single open call is directory-only with list and read-attributes acces
   assert.ok(!/FILE_(CREATE|OVERWRITE|SUPERSEDE|OPEN_IF)\b/.test(body));
 });
 
+test('a folder opened by file ID is used only when it is an ordinary folder at the expected path', () => {
+  const body = code(files['engine.rs']);
+  assert.ok(body.includes('sh.open_id(node).filter(|dir| is_linked(dir) == Some(false))'), 'the link and path check must follow every open by ID');
+  // The other use reads a folder that passed this check during the scan, to name a hardlink's first copy.
+  assert.equal([...body.matchAll(/\.open_id\(/g)].length, 3, 'the wrapper, the scan and the hardlink pass');
+  const open = body.slice(body.indexOf('fn open_id'), body.indexOf('fn cancelled'));
+  assert.ok(open.includes('node.id != 0'));
+});
+
 test('the OS surface is limited to directory listing, link detection and path/volume queries', () => {
   const body = code(files['winfs.rs']);
   const imports = [...body.matchAll(/^\s*fn (\w+)\(/gm)].map(m => m[1]).filter(n => /^(Nt|Rtl|Close|Get)/.test(n));

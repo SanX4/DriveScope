@@ -31,6 +31,7 @@ const SHARE_ALL: u32 = 0x7;
 const FILE_OPEN: u32 = 1;
 const FILE_DIRECTORY_FILE: u32 = 0x1;
 const FILE_SYNCHRONOUS_IO_NONALERT: u32 = 0x20;
+const FILE_OPEN_BY_FILE_ID: u32 = 0x2000;
 const FILE_OPEN_FOR_BACKUP_INTENT: u32 = 0x4000;
 const FILE_OPEN_REPARSE_POINT: u32 = 0x20_0000;
 const OBJ_CASE_INSENSITIVE: u32 = 0x40;
@@ -218,7 +219,18 @@ fn nt_path(path: &str) -> io::Result<Vec<u16>> {
 impl Dir {
     /// Opens the directory itself (a junction or symbolic link is opened as the link, not followed).
     pub fn open(path: &str) -> io::Result<Dir> {
-        let wide = nt_path(path)?;
+        Dir::open_named(0, &nt_path(path)?, 0)
+    }
+
+    /// Opens a directory of this one's NTFS volume by the file ID a listing gave for it. Windows opens the folders of
+    /// one parent by path strictly one after another; by ID they open side by side. The ID holds a sequence number, so
+    /// one that was used again for another folder is refused. The caller still has to check `final_path`.
+    pub fn open_id(&self, id: u64) -> io::Result<Dir> {
+        let units: [u16; 4] = std::array::from_fn(|i| (id >> (16 * i)) as u16);
+        Dir::open_named(self.handle, &units, FILE_OPEN_BY_FILE_ID)
+    }
+
+    fn open_named(root: isize, wide: &[u16], by: u32) -> io::Result<Dir> {
         let name = UnicodeString {
             length: (wide.len() * 2) as u16,
             maximum: (wide.len() * 2) as u16,
@@ -226,7 +238,7 @@ impl Dir {
         };
         let object = ObjectAttributes {
             length: std::mem::size_of::<ObjectAttributes>() as u32,
-            root: 0,
+            root,
             name: &name,
             attributes: OBJ_CASE_INSENSITIVE,
             descriptor: null(),
@@ -244,7 +256,7 @@ impl Dir {
                 0,
                 SHARE_ALL,
                 FILE_OPEN,
-                FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_FOR_BACKUP_INTENT | FILE_OPEN_REPARSE_POINT,
+                FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_FOR_BACKUP_INTENT | FILE_OPEN_REPARSE_POINT | by,
                 null(),
                 0,
             )
@@ -343,18 +355,27 @@ impl Dir {
     }
 
     /// Lists the directory in bulk. `f` returns false to stop early.
-    pub fn list(&self, mut f: impl FnMut(Entry) -> bool) -> io::Result<()> {
-        let mut buffer = vec![0u64; BUFFER_BYTES / 8];
+    pub fn list(&self, f: impl FnMut(Entry) -> bool) -> io::Result<()> {
+        // One buffer per thread, used again for every folder.
+        thread_local!(static BUFFER: std::cell::Cell<Vec<u64>> = const { std::cell::Cell::new(Vec::new()) });
+        let mut buffer = BUFFER.take();
+        buffer.resize(BUFFER_BYTES / 8, 0);
+        let result = self.list_into(&mut buffer, f);
+        BUFFER.set(buffer);
+        result
+    }
+
+    fn list_into(&self, buffer: &mut [u64], mut f: impl FnMut(Entry) -> bool) -> io::Result<()> {
         let mut restart = 1u8;
         let mut level = LISTING_LEVEL.load(Ordering::Relaxed);
         loop {
-            let (mut status, mut information) = self.query(&mut buffer, level, restart);
+            let (mut status, mut information) = self.query(buffer, level, restart);
             if restart == 1 && class_unsupported(status) {
                 // This file system cannot return this record. Try each simpler one in turn; if none works, or one
                 // fails for another reason, report the original error.
                 let mut next = level + 1;
                 while next <= BASIC {
-                    let (next_status, next_information) = self.query(&mut buffer, next, 1);
+                    let (next_status, next_information) = self.query(buffer, next, 1);
                     if next_status >= 0 || next_status == STATUS_NO_MORE_FILES {
                         LISTING_LEVEL.store(next, Ordering::Relaxed);
                         level = next;
@@ -576,6 +597,39 @@ mod tests {
         let strip = |v: &Vec<(String, u64, u32, u64)>| v.iter().map(|e| (e.0.clone(), e.1, e.2)).collect::<Vec<_>>();
         assert_eq!(strip(&basic), strip(&extended), "basic layout must give the same names, sizes and attributes");
         assert!(extended.iter().all(|e| e.3 != 0) && basic.iter().all(|e| e.3 == 0));
+    }
+
+    #[test]
+    fn a_folder_opened_by_its_file_id_is_the_listed_one() {
+        let dir = Dir::open(env!("CARGO_MANIFEST_DIR")).expect("open the crate folder");
+        let mut id = 0;
+        dir.list(|e| {
+            if e.name == "src" {
+                id = e.file_id as u64;
+            }
+            true
+        })
+        .unwrap();
+        let src = dir.open_id(id).expect("open src by its file ID");
+        assert_eq!(src.final_path().unwrap(), format!("{}\\src", dir.final_path().unwrap()));
+        let mut names = Vec::new();
+        src.list(|e| {
+            names.push(e.name);
+            true
+        })
+        .unwrap();
+        assert!(names.iter().any(|n| n == "winfs.rs"));
+        // Another sequence number is another (or a deleted) folder, and a file's ID must not open at all.
+        assert!(dir.open_id(id ^ (1 << 48)).is_err());
+        let mut file = 0;
+        dir.list(|e| {
+            if e.name == "Cargo.toml" {
+                file = e.file_id as u64;
+            }
+            true
+        })
+        .unwrap();
+        assert!(dir.open_id(file).is_err());
     }
 
     #[test]
