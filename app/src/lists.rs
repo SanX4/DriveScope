@@ -165,22 +165,30 @@ fn without_place(n: u64, one: &str, many: &str) -> String {
         n => format!(" {} {many} without a location are not listed.", format::count(n)),
     }
 }
+/// What the "i" beside the filters says about the list.
 fn note(v: &View, rows: &[Row]) -> String {
-    let limit = v.stats.as_ref().map_or(2000, |s| s.limit);
-    let more = |n: u64, what: &str| if n > limit { format!(" Showing the largest {} {what}.", format::count(limit)) } else { String::new() };
     match v.tab {
-        FILES => format!("Click a file name to show it in Explorer. The modified date is not the last time a file was used.{}", more(v.stats.as_ref().map_or(0, |s| s.large_count), "files")),
-        FOLDERS => {
-            if let Some(d) = &v.detail {
-                return format!("Everything directly in this folder, including small files. Click a folder to open it, or a file name to show it in Explorer.{}{}", if d.found > d.stats.limit { format!(" Showing the largest {} items.", format::count(d.stats.limit)) } else { String::new() }, if v.age > 0 { " The date filter shows files only." } else { "" });
-            }
-            if in_tree(v) {
-                return "Subfolders and the largest files directly in this folder, from the scan. To see every file, with checkboxes, choose Review every file here.".into();
-            }
-            format!("A folder's size includes its subfolders, so rows overlap.{}", more(v.stats.as_ref().map_or(0, |s| s.folder_count), "folders"))
-        }
-        APPS => format!("{}{}{}", if v.apps_error.is_empty() { "Estimated sizes come from Windows. A Full scan measures the install folders it can read. Shared folders may overlap." } else { &v.apps_error }, without_place(v.unlocated, "entry", "entries"), gone_note(rows)),
+        FILES => "The largest files the scan found, over 200 MB. Click a name to show the file in Explorer.\n\nThe modified date is not the last time a file was used. Files marked Protected, Cloud only or with several links can be looked at but not selected.".into(),
+        FOLDERS if v.detail.is_some() => format!("Everything directly in this folder, including small files. Click a folder to open it, or a file name to show it in Explorer.{}", if v.age > 0 { " The date filter shows files only." } else { "" }),
+        FOLDERS if in_tree(v) => "Subfolders and the largest files directly in this folder, from the scan. To see every file, with checkboxes, choose Review every file here.".into(),
+        FOLDERS => "The largest folders of the scan. A folder's size includes its subfolders, so rows overlap and do not add up to the drive.".into(),
+        APPS => format!("Estimated sizes come from Windows. A Full scan measures the install folders it can read. Shared folders may overlap.{}{}", without_place(v.unlocated, "entry", "entries"), gone_note(rows)),
         _ => format!("Driver packages that Windows lists with a location on this drive. Sizes may overlap. DriveScope does not remove drivers.{}{}", without_place(v.unlocated_drivers, "package", "packages"), gone_note(rows)),
+    }
+}
+/// What must be known to read the list rightly, so it stands above it: something is missing from it.
+fn alert(v: &View) -> String {
+    let limit = v.stats.as_ref().map_or(2000, |s| s.limit);
+    let more = |n: u64, what: &str| if n > limit { format!("Showing the largest {} of {} {what}.", format::count(limit), format::count(n)) } else { String::new() };
+    match v.tab {
+        FILES => more(v.stats.as_ref().map_or(0, |s| s.large_count), "files"),
+        FOLDERS => match &v.detail {
+            Some(d) if d.found > d.stats.limit => format!("Showing the largest {} of {} items.", format::count(d.stats.limit), format::count(d.found)),
+            Some(_) => String::new(),
+            None if in_tree(v) => String::new(),
+            None => more(v.stats.as_ref().map_or(0, |s| s.folder_count), "folders"),
+        },
+        _ => v.apps_error.clone(),
     }
 }
 /// What an empty list says: why it is empty, and what to do about it.
@@ -195,7 +203,7 @@ fn empty_text(v: &View, any: bool) -> (String, String) {
     let (title, text): (String, &str) = match v.busy {
         Busy::Browse => ("Reviewing folder…".into(), "The list appears when the review finishes."),
         Busy::Scan => ("Scanning…".into(), "Results appear when the scan finishes."),
-        _ if v.detail.is_some() => ("No matching items".into(), "The folder is empty, or nothing in it matches your filters."),
+        _ if v.detail.is_some() && v.tab == FOLDERS => ("No matching items".into(), "The folder is empty, or nothing in it matches your filters."),
         _ => match &v.stats {
             Some(s) => (format!("No matching {what}"), if s.full { "Clear the search or choose a lower size." } else { "Clear the search or choose a lower size. A Full scan covers more folders." }),
             None => ("No scan results".into(), "Choose a scan mode, then scan the drive."),
@@ -232,6 +240,7 @@ impl Window {
             l.set_kind_head(if v.tab == FOLDERS { if v.detail.is_some() { "Type / contents" } else { "Contents" } } else if inventory { "Publisher" } else { "Type" }.into());
             l.set_size_head(match sort(v) { 0 => "Size ↓", 1 => "Size ↑", _ => "Size" }.into());
             l.set_note(note(v, &rows).into());
+            l.set_alert(alert(v).into());
             let (place, about) = match (&v.detail, &v.tree) {
                 (Some(d), _) if v.tab == FOLDERS => {
                     let s = &d.stats;
@@ -422,6 +431,11 @@ impl Window {
             let Some(t) = v.tree.as_ref().filter(|_| v.busy == Busy::No) else { return };
             t.path(v.node.unwrap_or(0))
         };
+        {
+            let mut v = self.view.borrow_mut();
+            v.detail = None;
+            v.trail.clear();
+        }
         self.go(FOLDERS);
         self.explore(path);
     }
@@ -444,12 +458,12 @@ impl Window {
         }
         {
             let mut v = self.view.borrow_mut();
-            let left = v.detail.take().is_some();
-            v.trail.clear();
-            if left && v.tab == tab {
-                v.node = None;
+            // The Folders tab again leaves the folder read in full; any other tab only looks elsewhere for a while.
+            if v.tab == tab {
+                (v.detail, v.node, v.age) = (None, None, 0);
+                v.trail.clear();
             }
-            (v.tab, v.page, v.age, v.lit) = (tab, 0, if left { 0 } else { v.age }, None);
+            (v.tab, v.page, v.lit) = (tab, 0, None);
             v.selected.clear();
             v.query.clear();
         }

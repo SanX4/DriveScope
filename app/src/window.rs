@@ -4,9 +4,11 @@ use crate::facts::{Bin, Stats};
 use crate::format::{self, plural};
 use crate::history;
 use crate::keep::Kept;
+use crate::prefs::Prefs;
 use crate::rows::Row;
 use crate::tree::Tree;
 use crate::treemap::Rect;
+use crate::state::{FileRec, Inner};
 use crate::{actions, drives, explain, scan, settings, state, system};
 use crate::{Crumb, DriveItem, FactsOfScan, Findings, Label, Listing, Main, MapRow};
 use serde_json::{json, Value};
@@ -49,6 +51,8 @@ pub struct Detail {
 pub struct View {
     pub drives: Vec<drives::Drive>,
     pub drive: Option<usize>,
+    /// The volume this view is of (`settings::key`), or empty.
+    pub key: String,
     pub tab: usize,
     pub full: bool,
     pub scope: Option<String>,
@@ -58,6 +62,10 @@ pub struct View {
     pub paused: bool,
     /// Numbers each scan and folder review, so Stop names the one it is for.
     pub job: u64,
+    /// The job that made these results, and how often they were searched for familiar things: a late answer is only
+    /// taken by the view that asked for it.
+    pub made: u64,
+    pub looks: u64,
     pub stats: Option<Stats>,
     pub tree: Option<Tree>,
     /// The tree folder the map and the Folders tab show; None for the scan root and the list of the largest folders.
@@ -109,7 +117,7 @@ pub struct View {
 impl Default for View {
     fn default() -> View {
         View {
-            drives: vec![], drive: None, tab: MAP, full: true, scope: None, exclusions: vec![], busy: Busy::No, stopping: false, paused: false, job: 0,
+            drives: vec![], drive: None, key: String::new(), tab: MAP, full: true, scope: None, exclusions: vec![], busy: Busy::No, stopping: false, paused: false, job: 0, made: 0, looks: 0,
             stats: None, tree: None, node: None, results: vec![], folders: vec![], apps: vec![], drivers: vec![], apps_loading: false, apps_error: String::new(), unlocated: 0, unlocated_drivers: 0,
             detail: None, trail: vec![], selected: HashSet::new(), page: 0, on_page: vec![], query: String::new(), kind: 0, age: 0,
             least: [0, 0, 3, 1, 0, 0, 0], sort: [0; 7],
@@ -130,11 +138,61 @@ impl View {
     fn forget(&mut self) {
         let keep = std::mem::take(self);
         *self = View {
-            drives: keep.drives, drive: keep.drive, tab: keep.tab, full: keep.full, scope: keep.scope, exclusions: keep.exclusions, job: keep.job,
+            drives: keep.drives, drive: keep.drive, key: keep.key, tab: keep.tab, full: keep.full, scope: keep.scope, exclusions: keep.exclusions, job: keep.job,
             apps: keep.apps, drivers: keep.drivers, apps_loading: keep.apps_loading, apps_error: keep.apps_error, unlocated: keep.unlocated, unlocated_drivers: keep.unlocated_drivers,
             query: keep.query, kind: keep.kind, age: keep.age, least: keep.least, sort: keep.sort, open: keep.open, sunburst: keep.sunburst, rings: keep.rings, gauge: keep.gauge, ..View::default()
         };
     }
+    /// What a drive's results are left with while another drive is on view: everything the scan found and the folder
+    /// shown, but nothing chosen and nothing that moves.
+    fn rest(&mut self) {
+        (self.detail, self.lit, self.lit_at, self.focus, self.anim, self.clearing) = (None, None, None, None, None, false);
+        self.trail.clear();
+        self.selected.clear();
+        self.on_page.clear();
+        self.arcs.clear();
+        self.rects.clear();
+        self.glow.clear();
+        self.page = 0;
+    }
+    /// Takes over what belongs to the window and not to one drive.
+    fn follow(&mut self, last: &mut View) {
+        self.drives = std::mem::take(&mut last.drives);
+        self.query = std::mem::take(&mut last.query);
+        (self.tab, self.full, self.job, self.kind, self.age, self.least, self.sort) = (last.tab, last.full, last.job, last.kind, last.age, last.least, last.sort);
+        (self.sunburst, self.rings, self.gauge, self.keyboard) = (last.sunburst, last.rings, last.gauge, last.keyboard);
+    }
+}
+
+/// The results of a drive that is not on view: what the window shows, and what every command is checked against. The two
+/// always move together, so a file can only be chosen from the scan that is on screen.
+struct Shelf {
+    view: View,
+    files: HashMap<String, FileRec>,
+    folders: HashSet<String>,
+    snapshot: Option<Value>,
+}
+
+/// Puts the results on view away and brings up what is kept of drive `i`. True when there was something.
+fn swap(v: &mut View, shelf: &mut HashMap<String, Shelf>, g: &mut Inner, i: usize) -> bool {
+    let key = v.drives.get(i).map_or(String::new(), settings::key);
+    let next = shelf.remove(&key);
+    let back = next.is_some();
+    let next = next.unwrap_or_else(|| Shelf { view: View::default(), files: HashMap::new(), folders: HashSet::new(), snapshot: None });
+    let mut last = std::mem::replace(v, next.view);
+    v.follow(&mut last);
+    v.drive = (i < v.drives.len()).then_some(i);
+    v.key = key;
+    let (files, folders, snapshot) = (std::mem::replace(&mut g.files, next.files), std::mem::replace(&mut g.folders, next.folders), std::mem::replace(&mut g.snapshot, next.snapshot));
+    // One folder read in full belongs to the view that was left.
+    g.detail_files.clear();
+    g.detail_folders.clear();
+    g.detail = None;
+    if last.done().is_some() && !last.key.is_empty() {
+        last.rest();
+        shelf.insert(std::mem::take(&mut last.key), Shelf { view: last, files, folders, snapshot });
+    }
+    back
 }
 
 /// The lists on screen. They are changed in place, so the keyboard keeps its row when one line changes.
@@ -203,6 +261,11 @@ pub fn sync<T: Clone + PartialEq + 'static>(model: &VecModel<T>, new: Vec<T>) {
 pub struct Window {
     ui: slint::Weak<Main>,
     pub view: RefCell<View>,
+    /// The other drives scanned since the window opened, by volume.
+    shelf: RefCell<HashMap<String, Shelf>>,
+    pub prefs: Cell<Prefs>,
+    /// The first drive list has been shown.
+    opened: Cell<bool>,
     pub models: Models,
     pub app: Arc<state::App>,
     /// Runs the map's animation.
@@ -289,7 +352,7 @@ impl Window {
     pub fn new(ui: &Main, app: Arc<state::App>) -> Rc<Window> {
         let look_file = Kept::new(app.data_dir.join("view-settings.json"));
         let w = Rc::new(Window {
-            ui: ui.as_weak(), view: RefCell::default(), models: Models::default(), app, timer: Timer::default(), clear_timer: Timer::default(),
+            ui: ui.as_weak(), view: RefCell::default(), shelf: RefCell::default(), prefs: Cell::default(), opened: Cell::new(false), models: Models::default(), app, timer: Timer::default(), clear_timer: Timer::default(),
             look_file, frames: Cell::default(), drawn: Cell::default(), still: Cell::new(!system::animations_on()), palette: RefCell::default(), zoom: Cell::new(1.0),
         });
         w.models.show(ui);
@@ -314,6 +377,7 @@ impl Window {
     /// Everything the window shows, except the drive list, brought up to date.
     pub fn show(self: &Rc<Self>) {
         self.controls();
+        self.kept();
         self.crumbs();
         let tab = self.view.borrow().tab;
         if tab == MAP {
@@ -391,9 +455,11 @@ impl Window {
         }
         self.work(|app| Ok(list_drives(app)), |w, list| {
             let list = list.unwrap_or_default();
-            let keep = w.view.borrow().drive().map(|d| d.root.clone());
+            let keep = w.view.borrow().key.clone();
             w.ui().set_no_drives(if list.is_empty() { "No local drives available." } else { "" }.into());
-            let at = keep.and_then(|k| list.iter().position(|d| d.root == k));
+            let at = list.iter().position(|d| settings::key(d) == keep);
+            let letter = |d: &drives::Drive| d.root.chars().next();
+            let first = w.prefs.get().drive.filter(|_| w.prefs.get().last).and_then(|c| list.iter().position(|d| letter(d) == Some(c))).unwrap_or(0);
             w.take_drives(list);
             match at {
                 Some(i) => {
@@ -401,42 +467,78 @@ impl Window {
                     w.controls();
                     w.idle_gauge();
                 }
-                None => w.choose(0),
+                None => {
+                    // The drive that was on view is gone, or none was yet.
+                    w.view.borrow_mut().drive = None;
+                    w.choose(first);
+                }
+            }
+            if !w.opened.replace(true) && w.prefs.get().auto {
+                w.scan();
             }
         });
     }
     fn take_drives(&self, list: Vec<drives::Drive>) {
-        sync(&self.models.drives, list.iter().map(|d| {
+        self.view.borrow_mut().drives = list;
+        self.cards();
+    }
+    /// The drive list, with a mark on the drives whose results are at hand.
+    fn cards(&self) {
+        let (v, shelf) = (self.view.borrow(), self.shelf.borrow());
+        sync(&self.models.drives, v.drives.iter().map(|d| {
+            let key = settings::key(d);
+            let scanned = if key == v.key { v.stats.as_ref().is_some_and(|s| s.done) } else { shelf.contains_key(&key) };
             let (used, letter) = (d.total.saturating_sub(d.free) as f64 / d.total.max(1) as f64, &d.root[..2]);
             let free = format!("{} free of {}", format::size(d.free), format::size(d.total));
-            DriveItem { spoken: format!("{letter} {}, {free}", d.label).into(), root: d.root.as_str().into(), letter: letter.into(), label: format::name(&d.label), free: free.into(), used: used as f32 }
+            DriveItem { spoken: format!("{letter} {}, {free}{}", d.label, if scanned { ", scanned" } else { "" }).into(), scanned, root: d.root.as_str().into(), letter: letter.into(), label: format::name(&d.label), free: free.into(), used: used as f32 }
         }).collect());
-        self.view.borrow_mut().drives = list;
     }
+    /// Another drive. The results of the one left are kept, and come back when it is chosen again.
     pub fn choose(self: &Rc<Self>, i: usize) {
         let ui = self.ui();
         {
-            let mut v = self.view.borrow_mut();
+            let v = self.view.borrow();
             if v.busy != Busy::No || (v.drive == Some(i) && i < v.drives.len()) {
                 return;
             }
-            v.forget();
-            v.drive = (i < v.drives.len()).then_some(i);
-            (v.scope, v.exclusions, v.page) = (None, vec![], 0);
-            (v.apps, v.drivers, v.apps_error, v.unlocated, v.unlocated_drivers) = (vec![], vec![], String::new(), 0, 0);
         }
+        self.halt();
+        let back = swap(&mut self.view.borrow_mut(), &mut self.shelf.borrow_mut(), &mut self.app.lock(), i);
         ui.set_result_open(false);
-        ui.set_elapsed(SharedString::new());
         let Some(drive) = self.view.borrow().drive().cloned() else {
+            ui.set_elapsed(SharedString::new());
             ui.set_heading("Choose a drive".into());
             ui.set_summary(SharedString::new());
             return self.show();
         };
-        ui.set_status(format!("Ready to scan {}", drive.root).into());
         match self.app.exclusions(&drive.root) {
             Ok(list) => self.view.borrow_mut().exclusions = list,
             Err(e) => self.notice(format!("Could not load exclusions: {e}")),
         }
+        let last = drive.root.chars().next();
+        if self.prefs.get().drive != last {
+            self.prefer(|p| p.drive = last);
+        }
+        ui.global::<Listing>().set_top(0.0);
+        ui.global::<Findings>().set_top(0.0);
+        if back {
+            let (line, elapsed, looked) = {
+                let v = self.view.borrow();
+                let s = v.stats.as_ref();
+                (s.map_or(String::new(), ended), s.map_or(0, |s| s.elapsed), v.findings.is_some())
+            };
+            ui.set_status(line.into());
+            ui.set_elapsed(format::seconds(elapsed).into());
+            self.show();
+            self.return_map();
+            self.play();
+            if !looked {
+                self.find_familiar();
+            }
+            return;
+        }
+        ui.set_elapsed(SharedString::new());
+        ui.set_status(format!("Ready to scan {}", drive.root).into());
         self.view.borrow_mut().apps_loading = true;
         self.show();
         self.idle_gauge();
@@ -461,9 +563,25 @@ impl Window {
         );
     }
 
+    /// Changes the view a scan's results are in, wherever it is now. False when they are gone.
+    fn with_results(&self, key: &str, made: u64, f: impl FnOnce(&mut View)) -> bool {
+        let good = |v: &View| v.key == key && v.made == made && v.stats.is_some();
+        let mut v = self.view.borrow_mut();
+        if good(&v) {
+            f(&mut v);
+            return true;
+        }
+        match self.shelf.borrow_mut().get_mut(key) {
+            Some(s) if s.view.made == made => f(&mut s.view),
+            _ => return false,
+        }
+        true
+    }
+
     // ---------- scanning ----------
     pub fn set_full(self: &Rc<Self>, full: bool) {
         self.view.borrow_mut().full = full;
+        self.save_view();
         self.controls();
     }
     /// The main button: starts a scan, or stops what is running.
@@ -482,14 +600,15 @@ impl Window {
             return;
         }
         let Some(root) = self.view.borrow().drive().map(|d| d.root.clone()) else { return };
-        let (job, config, full) = {
+        let (job, key, config, full) = {
             let mut v = self.view.borrow_mut();
             let scope = v.scope.clone();
             v.forget();
             v.busy = Busy::Scan;
             v.job += 1;
+            v.made = v.job;
             v.gauge = 0.0;
-            (v.job, json!({"root": root, "scope": scope.unwrap_or_else(|| root.clone()), "mode": if v.full { "full" } else { "quick" }}), v.full)
+            (v.job, v.key.clone(), json!({"root": root, "scope": scope.unwrap_or_else(|| root.clone()), "mode": if v.full { "full" } else { "quick" }}), v.full)
         };
         let ui = self.ui();
         ui.set_result_open(false);
@@ -497,11 +616,12 @@ impl Window {
         ui.set_elapsed(SharedString::new());
         ui.set_detail_line(SharedString::new());
         ui.set_status(format!("Starting {} scan…", if full { "full" } else { "quick" }).into());
+        self.cards();
         self.show();
         self.counting(0);
         let app = self.app.clone();
         self.work(
-            move |state| scan::start(move |_, message| heard(&app, &root, job, message), state.clone(), config, job),
+            move |state| scan::start(move |_, message| heard(&app, &root, &key, job, message), state.clone(), config, job),
             move |w, answer| {
                 if let Err(e) = answer {
                     if w.view.borrow().job == job {
@@ -577,15 +697,19 @@ impl Window {
             }
             return self.show();
         }
-        let mut line = format!("{} · {} · {} could not be read · {} skipped", if stats.cancelled { "Stopped · partial results" } else { "Scan complete" }, plural(stats.files, "file"), plural(stats.skipped, "item"), plural(stats.links, "link"));
-        if stats.containers > 0 {
-            line += " · Windows' container copy left out";
-        }
-        if stats.hardlinks > 0 {
-            line += &format!(" · {} counted once", plural(stats.hardlinks, "hardlink name"));
-        }
-        ui.set_status(line.into());
+        ui.set_status(ended(&stats).into());
+        self.cards();
         self.show();
+        // The page asked for in the settings; a stopped scan stays where the person is.
+        let then = match self.prefs.get().after {
+            _ if stats.cancelled => None,
+            1 if self.view.borrow().tree.is_some() => Some(MAP),
+            2 => Some(OVERVIEW),
+            _ => None,
+        };
+        if let Some(tab) = then.filter(|t| *t != self.view.borrow().tab) {
+            self.go(tab);
+        }
         self.reveal_map();
         self.find_familiar();
         // The scan's working memory is free by then; give it back to Windows. Not under a next scan, which would wait for
@@ -600,15 +724,16 @@ impl Window {
 
     /// Looks for familiar space users in the finished scan.
     pub fn find_familiar(self: &Rc<Self>) {
-        let (list, job) = {
-            let v = self.view.borrow();
+        let (list, made, look) = {
+            let mut v = self.view.borrow_mut();
+            v.looks += 1;
             let folder = |path: String, size: u64, partial: bool| explain::Found { path, size, folder: true, partial };
             let mut list: Vec<explain::Found> = match &v.tree {
                 Some(t) => (0..t.nodes.len()).map(|i| folder(t.path(i), t.nodes[i].size, t.nodes[i].partial)).collect(),
                 None => v.folders.iter().map(|f| folder(f.path.clone(), f.size.unwrap_or(0), f.partial)).collect(),
             };
             list.extend(v.results.iter().filter(|f| !f.cloud).map(|f| explain::Found { path: f.path.clone(), size: f.size.unwrap_or(0), folder: false, partial: false }));
-            (list, v.job)
+            (list, v.made, v.looks)
         };
         self.work(
             move |app| {
@@ -619,7 +744,7 @@ impl Window {
             move |w, answer| {
                 {
                     let mut v = w.view.borrow_mut();
-                    if v.job != job || v.stats.is_none() {
+                    if v.made != made || v.looks != look || v.stats.is_none() {
                         return;
                     }
                     let found = answer.unwrap_or_default();
@@ -838,7 +963,7 @@ impl Window {
             if out.is_empty() {
                 out = crate::lists::passing(&v, &rows).into_iter().map(|i| &rows[i]).collect();
             }
-            let view = if v.detail.is_some() { "contents" } else { ["", "", "files", "folders", "applications", "drivers", ""][v.tab] };
+            let view = if v.detail.is_some() && v.tab == FOLDERS { "contents" } else { ["", "", "files", "folders", "applications", "drivers", ""][v.tab] };
             json!({"view": view, "paths": out.iter().map(|r| &r.path).collect::<Vec<_>>(), "names": out.iter().map(|r| &r.name).collect::<Vec<_>>()})
         };
         let owner = self.owner();
@@ -856,22 +981,62 @@ impl Window {
             let mut v = self.view.borrow_mut();
             v.sunburst = p["map"] != "treemap";
             v.rings = p["rings"].as_u64().map_or(3, |n| n.clamp(1, crate::sunburst::MAX_DEPTH as u64)) as usize;
+            v.full = p["mode"] != "quick";
+            let prefs = Prefs::read(&p);
+            self.prefs.set(prefs);
+            self.zoom.set(prefs.zoom);
         }
         self.look();
+        self.show_prefs();
         self.show();
         self.refresh();
         self.work(|app| Ok(history::enabled(app)), |w, on| w.ui().set_remember(on.unwrap_or(true)));
     }
     pub fn save_view(self: &Rc<Self>) {
         let v = self.view.borrow();
-        let text = json!({"map": if v.sunburst { "sunburst" } else { "treemap" }, "rings": v.rings}).to_string();
-        self.look_file.save(text);
+        let mut all = json!({"map": if v.sunburst { "sunburst" } else { "treemap" }, "rings": v.rings, "mode": if v.full { "full" } else { "quick" }});
+        self.prefs.get().write(&mut all);
+        self.look_file.save(all.to_string());
+    }
+    /// Changes a preference, keeps it, and has the window follow.
+    pub fn prefer(self: &Rc<Self>, change: impl FnOnce(&mut Prefs)) {
+        let mut p = self.prefs.get();
+        change(&mut p);
+        self.prefs.set(p);
+        self.save_view();
+        self.show_prefs();
+    }
+    pub fn show_prefs(&self) {
+        let (ui, p) = (self.ui(), self.prefs.get());
+        let s = ui.global::<crate::Settings>();
+        s.set_auto(p.auto);
+        s.set_last(p.last);
+        s.set_after(p.after as i32);
+        s.set_calm(p.calm);
+        s.set_tint(p.tint as i32);
+        s.set_size(format!("{}%", (self.zoom.get() * 100.0).round()).into());
+        s.set_larger(self.zoom.get() < 1.99);
+        s.set_smaller(self.zoom.get() > 0.76);
+    }
+    /// The look and behaviour as they come. What is kept about drives (exclusions, history) is left alone.
+    pub fn default_prefs(self: &Rc<Self>) {
+        self.prefer(|p| *p = Prefs { drive: p.drive, ..Prefs::default() });
+        self.view.borrow_mut().full = true;
+        self.set_sunburst(true);
+        self.set_rings(3);
+        self.zoom.set(1.0);
+        self.save_view();
+        self.apply_zoom();
+        self.look();
+        self.show_prefs();
+        self.controls();
     }
     /// Colours and movement as Windows' settings ask.
     pub fn look(self: &Rc<Self>) {
         let ui = self.ui();
         let t = ui.global::<crate::T>();
-        self.still.set(!system::animations_on());
+        self.still.set(self.prefs.get().calm || !system::animations_on());
+        t.set_tint(self.prefs.get().tint as i32);
         t.set_still(self.still.get());
         let contrast = system::contrast();
         t.set_strong(contrast.is_some());
@@ -894,7 +1059,7 @@ impl Window {
     }
     /// One step larger (1), smaller (-1) or back to normal (0).
     pub fn step_zoom(self: &Rc<Self>, way: i32) {
-        const LEVELS: [f32; 8] = [0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
+        const LEVELS: [f32; 8] = crate::prefs::ZOOMS;
         let now = self.zoom.get();
         let next = match way {
             0 => Some(1.0),
@@ -904,6 +1069,7 @@ impl Window {
         if let Some(z) = next {
             self.zoom.set(z);
             self.apply_zoom();
+            self.prefer(|p| p.zoom = z);
         }
     }
     /// Zoom is a larger scale for the whole window. Moving to another display resets it, so this is checked on every resize.
@@ -921,12 +1087,23 @@ impl Window {
         ui.window().dispatch_event(slint::platform::WindowEvent::Resized { size: size.to_logical(want) });
     }
 }
+/// What the bottom line says about a scan that has ended.
+fn ended(s: &Stats) -> String {
+    let mut line = format!("{} · {} · {} could not be read · {} skipped", if s.cancelled { "Stopped · partial results" } else { "Scan complete" }, plural(s.files, "file"), plural(s.skipped, "item"), plural(s.links, "link"));
+    if s.containers > 0 {
+        line += " · Windows' container copy left out";
+    }
+    if s.hardlinks > 0 {
+        line += &format!(" · {} counted once", plural(s.hardlinks, "hardlink name"));
+    }
+    line
+}
 pub fn rgb(c: crate::chart::Rgb) -> slint::Color {
     slint::Color::from_rgb_u8(c[0], c[1], c[2])
 }
 
 /// A message from the scan, on the scan's thread. False when the window is gone, which stops the scan.
-fn heard(app: &Arc<state::App>, root: &str, job: u64, m: &Value) -> bool {
+fn heard(app: &Arc<state::App>, root: &str, key: &str, job: u64, m: &Value) -> bool {
     if let Some(e) = m["error"].as_str().map(str::to_owned) {
         return tell(move |w| if w.view.borrow().job == job { w.failed(&e) });
     }
@@ -945,17 +1122,67 @@ fn heard(app: &Arc<state::App>, root: &str, job: u64, m: &Value) -> bool {
         let now = drives::list().into_iter().find(|d| d.root == root).or(known);
         let over = now.map(|d| history::finish(app, m, &d));
         let bin = crate::bin::info(root).as_ref().and_then(Bin::read);
+        let key = key.to_owned();
         tell(move |w| {
-            {
-                let mut v = w.view.borrow_mut();
-                if v.job != job && v.busy == Busy::Scan || v.stats.is_none() || v.drive().is_none() {
-                    return;
-                }
-                (v.bin, v.history, v.all_changes, v.all_past) = (bin, over, false, false);
+            // The person may have gone on to another drive by now.
+            if w.with_results(&key, job, |v| (v.bin, v.history, v.all_changes, v.all_past) = (bin, over, false, false)) && w.view.borrow().key == key {
+                w.show();
+                w.play();
             }
-            w.show();
-            w.play();
         });
     }
     there
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scanned(v: &mut View, g: &mut Inner, file: &str, done: bool) {
+        v.stats = Some(Stats { done, ..Stats::default() });
+        v.selected.insert(file.into());
+        g.files = HashMap::from([(file.to_string(), FileRec { row: Value::Null, ident: None })]);
+        g.folders = HashSet::from([format!("folder of {file}")]);
+        g.snapshot = Some(Value::from(file));
+        g.detail_files = g.files.clone();
+    }
+    fn two_drives() -> (View, HashMap<String, Shelf>, Inner) {
+        let d = |root: &str, serial: &str| drives::Drive { root: root.into(), label: String::new(), serial: serial.into(), total: 1, free: 0 };
+        let mut v = View { drives: vec![d("C:\\", "a"), d("E:\\", "b")], ..View::default() };
+        let (mut shelf, mut g) = (HashMap::new(), Inner::default());
+        assert!(!swap(&mut v, &mut shelf, &mut g, 0));
+        (v, shelf, g)
+    }
+
+    #[test]
+    fn results_come_back_with_their_drive() {
+        let (mut v, mut shelf, mut g) = two_drives();
+        scanned(&mut v, &mut g, "c.bin", true);
+        assert!(!swap(&mut v, &mut shelf, &mut g, 1));
+        // Nothing of C: can be chosen, shown or exported while E: is on view.
+        assert!(v.stats.is_none() && g.files.is_empty() && g.folders.is_empty() && g.snapshot.is_none() && g.detail_files.is_empty());
+        scanned(&mut v, &mut g, "e.bin", true);
+        v.tab = FILES;
+        assert!(swap(&mut v, &mut shelf, &mut g, 0));
+        assert!(v.done().is_some() && v.drive == Some(0) && v.drives.len() == 2);
+        assert!(g.files.contains_key("c.bin") && g.files.len() == 1 && g.folders.contains("folder of c.bin") && g.snapshot == Some(Value::from("c.bin")));
+        // The page stays, but nothing is still chosen for the Recycle Bin.
+        assert!(v.tab == FILES && v.selected.is_empty() && g.detail_files.is_empty());
+        assert!(swap(&mut v, &mut shelf, &mut g, 1) && g.files.contains_key("e.bin"));
+    }
+    #[test]
+    fn a_scan_that_did_not_end_is_not_kept() {
+        let (mut v, mut shelf, mut g) = two_drives();
+        scanned(&mut v, &mut g, "c.bin", false);
+        swap(&mut v, &mut shelf, &mut g, 1);
+        assert!(shelf.is_empty() && !swap(&mut v, &mut shelf, &mut g, 0) && g.files.is_empty());
+    }
+    #[test]
+    fn another_disk_with_the_same_letter_is_another_drive() {
+        let (mut v, mut shelf, mut g) = two_drives();
+        scanned(&mut v, &mut g, "c.bin", true);
+        swap(&mut v, &mut shelf, &mut g, 1);
+        v.drives[0].serial = "other".into();
+        assert!(!swap(&mut v, &mut shelf, &mut g, 0) && g.files.is_empty());
+    }
 }

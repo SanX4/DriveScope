@@ -1,7 +1,7 @@
 // The window: the drives on the left, one of seven views on the right, and the sheets that open over it.
 import { AboutSlint } from "std-widgets.slint";
-import { T, Focusing, Icon, Ring, Island, Meter, Button, IconButton, Segments, Toggle, Scroll, Heading, Note, Crumb, Crumbs } from "widgets.slint";
-import { Lists, Overview, Explained, Fact } from "views.slint";
+import { T, Focusing, Info, Icon, Ring, Island, Meter, Button, IconButton, InfoButton, Segments, Toggle, Setting, Card, Scroll, Heading, Note, Crumb, Crumbs } from "widgets.slint";
+import { Lists, Overview, Explained, Fact, Facts } from "views.slint";
 export { T, Focusing, Crumb }
 import { HistoryView, TypeLine, ChangeLine, PastLine, Line, FindingLine } from "views.slint";
 // What each view shows, set from Rust.
@@ -9,16 +9,25 @@ export global FactsOfScan {
     in property <string> free: "—"; in property <string> free-about; in property <float> used;
     in property <string> large: "—"; in property <string> large-about: "Files over 200 MB";
     in property <string> scanned: "—"; in property <string> scanned-about: "No scan yet";
+    in property <string> told; in property <float> told-share; in property <string> found; in property <string> unknown-label; in property <string> unknown; in property <string> in-bin;
     in property <[Fact]> account; in property <string> account-note; in property <[string]> reasons;
     in property <[TypeLine]> types; in property <string> types-note;
     in property <HistoryView> history; in property <bool> drawn; in property <[ChangeLine]> grew; in property <[ChangeLine]> shrank; in property <[Fact]> details; in property <[PastLine]> past;
-    in property <bool> empty: true; in-out property <bool> details-open;
-    callback more-changes(); callback more-past(); callback clear-history();
+    in property <bool> empty: true;
+    callback more-changes(); in property <string> kept; in property <string> clear: "Clear history"; in property <bool> can-clear;
+    callback more-past(); callback clear-history();
+}
+// What the person can set, beside what belongs to a drive.
+export global Settings {
+    in property <bool> auto; in property <bool> last; in property <int> after; in property <bool> calm; in property <int> tint;
+    in property <string> size: "100%"; in property <bool> larger: true; in property <bool> smaller: true;
+    callback set-auto(bool); callback set-last(bool); callback set-after(int); callback set-calm(bool); callback set-tint(int);
+    callback defaults(); callback open-data();
 }
 export global Listing {
     in property <[Line]> lines; in property <bool> checks; in property <bool> files; in property <bool> dated; in property <bool> fixed-size;
     in-out property <string> query; in property <string> search-hint; in property <int> kind; in property <int> least; in property <int> age; in property <int> sort; in-out property <length> top;
-    in property <string> note; in property <string> place; in property <string> place-about; in property <bool> can-review; in property <bool> can-explore; in property <bool> can-export; in property <string> export-text;
+    in property <string> note; in property <string> alert; in property <string> place; in property <string> place-about; in property <bool> can-review; in property <bool> can-explore; in property <bool> can-export; in property <string> export-text;
     in property <string> kind-head; in property <string> size-head; in property <string> empty-title; in property <string> empty-text; in property <string> page-text; in property <bool> pages; in property <bool> has-before; in property <bool> has-after;
     in property <int> page-checked; in property <bool> page-checkable; in property <string> chosen; in property <bool> any-chosen; in property <bool> manage;
     callback searched(string); callback set-kind(int); callback set-least(int); callback set-age(int); callback set-sort(int); callback toggled(int, bool); callback open(int); callback folder(int); callback explain(int);
@@ -29,7 +38,7 @@ export global Findings {
     callback toggled(int); callback places(int); callback copy(int, int); callback tool(int, int); callback reveal(int, int);
 }
 
-export struct DriveItem { root: string, letter: string, label: string, free: string, used: float, spoken: string }
+export struct DriveItem { root: string, letter: string, label: string, free: string, used: float, spoken: string, scanned: bool }
 export struct MapRow { arc: int, name: string, size: string, share: string, part: float, colour: color, opens: bool, partial: bool, spoken: string }
 export struct Label { x: length, y: length, w: length, text: string, more: string, centred: bool }
 
@@ -53,6 +62,8 @@ component DriveCard inherits Rectangle {
             spacing: 8px;
             Text { text: root.item.letter; color: T.text; font-size: T.strong-line; font-weight: T.semibold; horizontal-stretch: 0; vertical-alignment: center; accessible-role: none; }
             Text { text: root.item.label; color: root.selected ? T.text : T.dim; font-size: T.body; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; accessible-role: none; }
+            // Its results are at hand.
+            if root.item.scanned: VerticalLayout { alignment: center; Icon { width: 14px; height: 14px; source: @image-url("icons/check.svg"); colour: root.selected ? T.accent : T.faint; } }
         }
         if !root.short: Text { text: root.item.free; color: root.selected ? T.dim : T.faint; font-size: T.small; overflow: elide; accessible-role: none; }
         Meter { share: root.item.used; colour: root.selected ? T.accent : T.used; }
@@ -92,6 +103,40 @@ component MapItem inherits Rectangle {
         changed has-hover => { root.hover(self.has-hover); }
     }
     Ring { on: keys.has-focus; r: T.r-row; out: 0px; }
+}
+
+// One of the pages of the settings.
+component Page inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> on;
+    callback clicked();
+    height: 38px;
+    accessible-role: tab; accessible-label: text; accessible-item-selectable: true; accessible-item-selected: on;
+    accessible-action-default => { root.clicked(); }
+    Rectangle { border-radius: T.r-row; background: root.on ? T.thumb : touch.has-hover ? T.raised : T.raised.with-alpha(0); border-width: T.strong && root.on ? 2px : 0px; border-color: T.accent; animate background { duration: T.quick; easing: ease-out; } }
+    HorizontalLayout {
+        padding-left: 12px; padding-right: 10px; spacing: 10px;
+        VerticalLayout { alignment: center; Icon { source: root.icon; colour: root.on ? T.accent : T.dim; } }
+        Text { text: root.text; color: root.on || touch.has-hover ? T.text : T.dim; font-size: T.body; font-weight: T.medium; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; accessible-role: none; }
+    }
+    keys := FocusScope { key-pressed(e) => { if e.text == Key.Return || e.text == " " { root.clicked(); return accept; } return reject; } }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    Ring { on: keys.has-focus; r: T.r-row; out: 0px; }
+}
+component Swatch inherits Rectangle {
+    in property <color> colour;
+    in property <string> text;
+    in property <bool> on;
+    callback clicked();
+    width: T.control; height: T.control;
+    accessible-role: radio-button; accessible-label: text; accessible-checkable: true; accessible-checked: on;
+    accessible-action-default => { root.clicked(); }
+    Rectangle { width: 30px; height: 30px; border-radius: 15px; border-width: 2px; border-color: root.on ? root.colour : touch.has-hover ? T.faint : transparent; }
+    Rectangle { width: 20px; height: 20px; border-radius: 10px; background: root.colour; }
+    keys := FocusScope { key-pressed(e) => { if e.text == Key.Return || e.text == " " { root.clicked(); return accept; } return reject; } }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    Ring { on: keys.has-focus; r: 16px; out: 1px; }
 }
 
 component Tab inherits Rectangle {
@@ -221,6 +266,7 @@ export component Main inherits Window {
 
     // The sheets
     in-out property <bool> options-open;
+    in-out property <int> page;
     in-out property <bool> about-open;
     in property <bool> result-open;
     in property <string> scope-text;
@@ -280,7 +326,7 @@ export component Main inherits Window {
     in-out property <int> tab-focus: -1;
     function move-tab(by: int) { root.tab-focus = by < -1 ? 0 : by > 1 ? 6 : mod(root.tab + by + 7, 7); root.set-tab(root.tab-focus); }
 
-    property <bool> any-sheet: root.options-open || root.about-open || root.result-open;
+    property <bool> any-sheet: root.options-open || root.about-open || root.result-open || Info.topic > 0;
     changed any-sheet => { Focusing.sheet = root.any-sheet; }
 
     forward-focus: all;
@@ -292,6 +338,7 @@ export component Main inherits Window {
                 if e.text == "+" || e.text == "=" { root.zoom(1); return accept; }
                 if e.text == "-" { root.zoom(-1); return accept; }
                 if e.text == "0" { root.zoom(0); return accept; }
+                if e.text == "," && !root.any-sheet && !root.busy { root.options-open = true; return accept; }
             }
             return reject;
         }
@@ -361,8 +408,8 @@ export component Main inherits Window {
                     tools := HorizontalLayout {
                         x: root.tiny ? 0px : parent.width - self.width; y: root.tiny ? 50px : 11px; height: T.control; width: min(self.preferred-width, parent.width); spacing: 8px;
                         if !root.scanning: Segments { label: "Scan mode"; options: ["Quick", "Full"]; spoken: ["Quick scan", "Full scan"]; each: 62px; index: root.full ? 1 : 0; enabled: !root.busy; picked(i) => { root.set-full(i == 1); } }
-                        if !root.scanning && root.tight: IconButton { solid: true; icon: @image-url("icons/options.svg"); spoken: "Scan options and exclusions"; enabled: !root.busy; clicked => { root.options-open = true; } hovered(on) => { root.say(on ? "Scan options and exclusions" : ""); } }
-                        if !root.scanning && !root.tight: Button { icon: @image-url("icons/options.svg"); text: "Options"; spoken: "Scan options and exclusions"; enabled: !root.busy; clicked => { root.options-open = true; } }
+                        if !root.scanning && root.tight: IconButton { solid: true; icon: @image-url("icons/options.svg"); spoken: "Settings"; enabled: !root.busy; clicked => { root.options-open = true; } hovered(on) => { root.say(on ? "Settings" : ""); } }
+                        if !root.scanning && !root.tight: Button { icon: @image-url("icons/options.svg"); text: "Settings"; enabled: !root.busy; clicked => { root.options-open = true; } }
                         if root.scanning: Button { icon: root.paused ? @image-url("icons/play.svg") : @image-url("icons/pause.svg"); min-width: 100px; text: root.paused ? "Resume" : "Pause"; enabled: !root.stopping; clicked => { root.pause(); } }
                         Button { min-width: 112px; icon: root.busy ? @image-url("icons/stop.svg") : @image-url("icons/search.svg"); text: root.scan-text; primary: !root.busy; enabled: root.can-scan; clicked => { root.scan(); } }
                     }
@@ -407,16 +454,17 @@ export component Main inherits Window {
                         // The way down and the map's own switches share a row when there is room.
                         property <bool> stacked: main < 640px;
                         property <length> bar: root.has-map ? (stacked ? 100px : 60px) : 0px;
-                        property <length> switches: 340px;
+                        property <length> switches: 380px;
                         Island { x: 0; width: map.main; }
-                        if root.has-map: Crumbs { x: T.pad; y: 14px; width: map.main - 2 * T.pad - (map.stacked ? 0px : map.switches + 8px); trail: root.crumbs; enabled: !root.busy; longest: map.stacked ? 110px : 140px; open(i) => { root.open-crumb(i); } }
+                        if root.has-map: Crumbs { x: T.pad; y: 14px; width: map.main - 2 * T.pad - (map.stacked ? T.control + 8px : map.switches + 8px); trail: root.crumbs; enabled: !root.busy; longest: map.stacked ? 110px : 140px; open(i) => { root.open-crumb(i); } }
                         if root.has-map: HorizontalLayout {
-                            x: map.stacked ? T.pad : map.main - T.pad - self.width; y: map.stacked ? 54px : 14px; height: T.control; width: min(self.preferred-width, map.main - 2 * T.pad); spacing: 8px; alignment: start;
+                            x: map.stacked ? T.pad : map.main - T.pad - T.control - 8px - self.width; y: map.stacked ? 54px : 14px; height: T.control; width: min(self.preferred-width, map.main - 2 * T.pad - (map.stacked ? 0px : T.control + 8px)); spacing: 8px; alignment: start;
                             if root.sunburst: Segments { label: "Rings shown"; options: ["1", "2", "3", "4"]; spoken: ["1 ring", "2 rings", "3 rings", "4 rings"]; each: map.main < 380px ? 27px : 32px; index: root.rings - 1; picked(i) => { root.set-rings(i + 1); } }
                             Segments { label: "Map style"; options: ["Sunburst", "Treemap"]; each: map.main < 380px ? 70px : 84px; index: root.sunburst ? 0 : 1; picked(i) => { root.set-sunburst(i == 0); } }
                         }
+                        if root.has-map: InfoButton { x: map.main - T.pad - self.width; y: 14px; topic: 6; about: "this map"; hovered(on) => { root.say(on ? "How to read this map" : ""); } }
                         stage := Rectangle {
-                            x: T.pad; y: map.bar == 0px ? T.pad : map.bar; width: map.main - 2 * T.pad; height: map.height - self.y - (!root.has-map ? 48px : root.map-note != "" && !root.tiny ? 56px : T.pad); clip: true;
+                            x: T.pad; y: map.bar == 0px ? T.pad : map.bar; width: map.main - 2 * T.pad; height: map.height - self.y - (!root.has-map ? 48px : T.pad); clip: true;
                             // On a display with another scale the size may be the same while the picture needs other pixels.
                             property <length> pixel: 1phx;
                             changed pixel => { root.chart-resized(); }
@@ -468,7 +516,6 @@ export component Main inherits Window {
                             }
                         }
                         if !root.has-map && root.map-empty != "": Text { x: T.pad; y: min(parent.height - 40px, stage.y + stage.height / 2 + T.gauge + 28px); width: parent.width - 2 * T.pad; text: root.map-empty; color: T.faint; font-size: T.body; horizontal-alignment: center; }
-                        if root.map-note != "" && !root.tiny: Note { x: T.pad + 2px; y: parent.height - 46px; width: stage.width - 4px; height: 34px; text: root.map-note; overflow: elide; vertical-alignment: top; }
                         if map.side > 0px: Island {
                             x: map.width - map.side; y: 0; width: map.side; height: map.height;
                             VerticalLayout {
@@ -490,20 +537,18 @@ export component Main inherits Window {
                     if root.tab == 1: Overview {
                         width: 100%; height: 100%;
                         free: FactsOfScan.free; free-about: FactsOfScan.free-about; used: FactsOfScan.used; large: FactsOfScan.large; large-about: FactsOfScan.large-about; scanned: FactsOfScan.scanned; scanned-about: FactsOfScan.scanned-about;
-                        account: FactsOfScan.account; account-note: FactsOfScan.account-note; reasons: FactsOfScan.reasons; types: FactsOfScan.types; types-note: FactsOfScan.types-note;
-                        history: FactsOfScan.history; drawn: FactsOfScan.drawn; grew: FactsOfScan.grew; shrank: FactsOfScan.shrank; details: FactsOfScan.details; past: FactsOfScan.past; empty: FactsOfScan.empty;
-                        details-open <=> FactsOfScan.details-open;
+                        told: FactsOfScan.account.length > 0; told-text: FactsOfScan.told; told-share: FactsOfScan.told-share; found: FactsOfScan.found; unknown-label: FactsOfScan.unknown-label; unknown: FactsOfScan.unknown; in-bin: FactsOfScan.in-bin; types: FactsOfScan.types;
+                        history: FactsOfScan.history; drawn: FactsOfScan.drawn; grew: FactsOfScan.grew; shrank: FactsOfScan.shrank; past: FactsOfScan.past; empty: FactsOfScan.empty;
                         hint(t) => { root.say(t); }
                         more-changes => { FactsOfScan.more-changes(); }
                         more-past => { FactsOfScan.more-past(); }
-                        clear-history => { FactsOfScan.clear-history(); }
                     }
                     if root.tab >= 2 && root.tab <= 5: Lists {
                         width: 100%; height: 100%;
                         trail: root.crumbs; open-crumb(i) => { root.open-crumb(i); }
                         lines: Listing.lines; checks: Listing.checks; busy: root.busy; files: Listing.files; dated: Listing.dated; fixed-size: Listing.fixed-size;
                         query <=> Listing.query; search-hint: Listing.search-hint; kind: Listing.kind; least: Listing.least; age: Listing.age; sort: Listing.sort; top <=> Listing.top;
-                        note: Listing.note; place: Listing.place; place-about: Listing.place-about; can-review: Listing.can-review; can-explore: Listing.can-explore; can-export: Listing.can-export; export-text: Listing.export-text;
+                        alert: Listing.alert; place: Listing.place; place-about: Listing.place-about; can-review: Listing.can-review; can-explore: Listing.can-explore; can-export: Listing.can-export; export-text: Listing.export-text;
                         kind-head: Listing.kind-head; size-head: Listing.size-head; empty-title: Listing.empty-title; empty-text: Listing.empty-text; page-text: Listing.page-text; pages: Listing.pages; has-before: Listing.has-before; has-after: Listing.has-after;
                         page-checked: Listing.page-checked; page-checkable: Listing.page-checkable; chosen: Listing.chosen; any-chosen: Listing.any-chosen; manage: Listing.manage;
                         searched(t) => { Listing.searched(t); }
@@ -563,44 +608,125 @@ export component Main inherits Window {
             IconButton { x: parent.width - 42px; icon: @image-url("icons/close.svg"); spoken: "Dismiss notification"; clicked => { root.dismiss(); } }
         }
         if root.options-open: Sheet {
-            title: "Scan options";
+            title: "Settings"; wide: 880px;
             close => { root.options-open = false; all.focus(); }
-            VerticalLayout {
-                spacing: 8px;
-                Heading { text: "Scan location"; }
-                HorizontalLayout {
-                    spacing: 8px;
-                    Text { text: root.scope-text; color: T.dim; font-size: T.body; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
-                    if root.scoped: Button { on-sheet: true; quiet: true; text: "Entire drive"; enabled: !root.busy; clicked => { root.reset-scope(); } }
-                    Button { on-sheet: true; text: "Choose folder…"; enabled: !root.busy && root.selected >= 0; clicked => { root.choose-scope(); } }
+            HorizontalLayout {
+                spacing: 20px;
+                // In a small window there is no room beside the settings: every page then stands under the one before.
+                if !root.tiny: VerticalLayout {
+                    width: 176px; spacing: 4px; alignment: start; accessible-role: tab-list;
+                    Page { text: "Scanning"; icon: @image-url("icons/search.svg"); on: root.page == 0; clicked => { root.page = 0; } }
+                    Page { text: "Look"; icon: @image-url("icons/look.svg"); on: root.page == 1; clicked => { root.page = 1; } }
+                    Page { text: "History and data"; icon: @image-url("icons/history.svg"); on: root.page == 2; clicked => { root.page = 2; } }
                 }
-                Note { text: root.mode-note; }
-            }
-            VerticalLayout {
-                spacing: 8px;
-                HorizontalLayout {
-                    spacing: 8px;
-                    Heading { text: "Excluded folders"; horizontal-stretch: 1; vertical-alignment: center; }
-                    Button { on-sheet: true; text: "Add exclusion…"; enabled: !root.busy && root.selected >= 0; clicked => { root.add-exclusion(); } }
-                }
-                if root.exclusions.length > 0: Rectangle {
-                    background: T.island; border-radius: T.r-card; border-width: T.edge; border-color: T.line;
-                    VerticalLayout {
-                        padding: 6px; padding-left: 14px; padding-right: 6px; spacing: 2px;
-                        for e[i] in root.exclusions: HorizontalLayout {
-                            spacing: 8px;
-                            Text { text: e; color: T.text; font-size: T.body; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
-                            Button { on-sheet: true; quiet: true; text: "Remove"; spoken: "Remove exclusion " + e; enabled: !root.busy; clicked => { root.remove-exclusion(i); } }
+                VerticalLayout {
+                    horizontal-stretch: 1; spacing: 12px; alignment: start; min-height: root.tiny ? 0px : 384px;
+                    if root.page == 0 || root.tiny: Card {
+                        Setting {
+                            text: "Scan location"; about: root.scope-text;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                if root.scoped: Button { on-sheet: true; quiet: true; text: "Entire drive"; enabled: !root.busy; clicked => { root.reset-scope(); } }
+                                Button { on-sheet: true; text: "Choose folder…"; enabled: !root.busy && root.selected >= 0; clicked => { root.choose-scope(); } }
+                            }
+                        }
+                        Setting {
+                            text: "How much to read"; about: root.mode-note;
+                            Segments { on-sheet: true; label: "Scan mode"; options: ["Quick", "Full"]; spoken: ["Quick scan", "Full scan"]; each: 72px; index: root.full ? 1 : 0; enabled: !root.busy; picked(i) => { root.set-full(i == 1); } }
+                        }
+                        VerticalLayout {
+                            spacing: 10px;
+                            Setting {
+                                text: "Folders to leave out"; about: root.exclusions.length == 0 ? "None on this drive. They are kept for each drive and apply to the next scan." : "Kept for each drive. Changes apply to the next scan.";
+                                Button { on-sheet: true; text: "Add folder…"; spoken: "Add exclusion"; enabled: !root.busy && root.selected >= 0; clicked => { root.add-exclusion(); } }
+                            }
+                            if root.exclusions.length > 0: Rectangle {
+                                background: T.well; border-radius: 12px; border-width: T.edge; border-color: T.line;
+                                VerticalLayout {
+                                    padding: 6px; padding-left: 14px; padding-right: 6px; spacing: 2px;
+                                    for e[i] in root.exclusions: HorizontalLayout {
+                                        spacing: 8px;
+                                        Text { text: e; color: T.text; font-size: T.body; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+                                        Button { on-sheet: true; quiet: true; text: "Remove"; spoken: "Remove exclusion " + e; enabled: !root.busy; clicked => { root.remove-exclusion(i); } }
+                                    }
+                                }
+                            }
+                            if root.options-notice != "": Text { text: root.options-notice; color: T.text; font-size: T.small; wrap: word-wrap; }
+                        }
+                    }
+                    if root.page == 0 || root.tiny: Card {
+                        Toggle { text: "Scan when DriveScope opens"; about: "Starts with the drive on view, in the mode above."; checked: Settings.auto; toggled(on) => { Settings.set-auto(on); } }
+                        Toggle { text: "Open with the drive used last"; about: "Otherwise it opens with the first drive."; checked: Settings.last; toggled(on) => { Settings.set-last(on); } }
+                        Setting {
+                            text: "When a scan ends, show";
+                            Segments { on-sheet: true; label: "When a scan ends, show"; options: ["Same page", "Map", "Overview"]; each: 86px; index: Settings.after; picked(i) => { Settings.set-after(i); } }
+                        }
+                    }
+                    if root.page == 1 || root.tiny: Card {
+                        Setting {
+                            text: "Accent colour"; about: "Marks what is chosen and the main button.";
+                            HorizontalLayout {
+                                spacing: 4px; accessible-role: radio-group; accessible-label: "Accent colour";
+                                for c[i] in T.tints: Swatch { colour: c; text: ["Blue", "Violet", "Teal", "Sky", "Silver"][i]; on: i == Settings.tint; clicked => { Settings.set-tint(i); } }
+                            }
+                        }
+                        Setting {
+                            text: "Size of everything"; about: "Also with Ctrl and +, − or 0.";
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Button { on-sheet: true; text: "−"; spoken: "Smaller"; enabled: Settings.smaller; clicked => { root.zoom(-1); } }
+                                Text { text: Settings.size; width: 48px; color: T.text; font-size: T.body; font-weight: T.medium; horizontal-alignment: center; vertical-alignment: center; }
+                                Button { on-sheet: true; text: "+"; spoken: "Larger"; enabled: Settings.larger; clicked => { root.zoom(1); } }
+                            }
+                        }
+                        Toggle { text: "Less movement"; about: "Turns the animations off. They are always off when Windows asks for that."; checked: Settings.calm; toggled(on) => { Settings.set-calm(on); } }
+                    }
+                    if root.page == 1 || root.tiny: Card {
+                        Setting {
+                            text: "Map style";
+                            Segments { on-sheet: true; label: "Map style"; options: ["Sunburst", "Treemap"]; each: 86px; index: root.sunburst ? 0 : 1; picked(i) => { root.set-sunburst(i == 0); } }
+                        }
+                        Setting {
+                            text: "Rings of the sunburst"; about: "How many levels of folders it shows at once.";
+                            Segments { on-sheet: true; label: "Rings shown"; options: ["1", "2", "3", "4"]; spoken: ["1 ring", "2 rings", "3 rings", "4 rings"]; each: 43px; index: root.rings - 1; picked(i) => { root.set-rings(i + 1); } }
+                        }
+                    }
+                    if root.page == 1 || root.tiny: Setting {
+                        text: "Default settings"; about: "Folders left out and scan history are not touched.";
+                        Button { on-sheet: true; text: "Restore defaults"; clicked => { Settings.defaults(); } }
+                    }
+                    if root.page == 2 || root.tiny: Card {
+                        Toggle { text: "Remember finished scans on this PC"; about: "Keeps a summary of each finished scan, with folder names, so the next one can show what changed. The newest 20 per drive stay on this PC and are never uploaded. Turning this off keeps what is already there."; checked: root.remember; toggled(on) => { root.set-remember(on); } }
+                        Setting {
+                            text: "Scans kept for this drive"; about: FactsOfScan.kept;
+                            Button { on-sheet: true; text: FactsOfScan.clear; enabled: FactsOfScan.can-clear; clicked => { FactsOfScan.clear-history(); } }
+                        }
+                    }
+                    if root.page == 2 || root.tiny: Card {
+                        Setting {
+                            text: "Cleanup log"; about: "Every file moved to the Recycle Bin is written down here.";
+                            Button { on-sheet: true; text: "Show"; spoken: "Show cleanup log"; clicked => { root.show-log(); } }
+                        }
+                        Setting {
+                            text: "Data folder"; about: "Settings, scan history and the cleanup log. Nothing leaves this computer.";
+                            Button { on-sheet: true; text: "Open"; spoken: "Open data folder"; clicked => { Settings.open-data(); } }
                         }
                     }
                 }
-                Note { text: root.exclusions.length == 0 ? "None. Exclusions are saved on this computer for each drive and apply to the next scan." : "Exclusions are saved on this computer for each drive. Changes apply to the next scan."; }
-                if root.options-notice != "": Text { text: root.options-notice; color: T.text; font-size: T.small; wrap: word-wrap; }
             }
-            VerticalLayout {
+        }
+        if Info.topic > 0: Sheet {
+            title: ["", "Where the space went", "File types", "Since the last scan", "Earlier scans", "About this list", "About this map", "About these findings"][Info.topic]; wide: 480px;
+            close => { Info.topic = 0; all.focus(); }
+            if Info.topic == 1 || (Info.topic == 3 && FactsOfScan.details.length > 0): Card { Facts { facts: Info.topic == 1 ? FactsOfScan.account : FactsOfScan.details; } }
+            Text {
+                text: ["", FactsOfScan.account-note, FactsOfScan.types-note, FactsOfScan.history.fine == "" ? FactsOfScan.history.note : FactsOfScan.history.fine, FactsOfScan.history.past-note, Listing.note, root.map-note, "Familiar things that use space, such as caches, build output and Windows leftovers, and how to free it. DriveScope never deletes them for you: it shows the command or opens the Windows page, and you decide.\n\nSafe to clear: it is made again when needed. Clear with its app and Windows can clear it: use the way shown, not Explorer. Leave it: useful to know about, but not to delete."][Info.topic];
+                color: T.dim; font-size: T.body; wrap: word-wrap;
+            }
+            if Info.topic == 1 && FactsOfScan.reasons.length > 0: VerticalLayout {
                 spacing: 6px;
-                Toggle { text: "Remember finished scans on this PC"; checked: root.remember; toggled(on) => { root.set-remember(on); } }
-                Note { text: "Keeps a summary of each finished scan, with folder names, so the next scan can show what changed. The newest 20 per drive stay on this PC and are never uploaded. Turning this off does not delete what is already kept: use Clear history on the Overview page."; }
+                Text { text: "Not counted, or counted differently"; color: T.text; font-size: T.body; font-weight: T.semibold; }
+                for r in FactsOfScan.reasons: Text { text: "•  " + r; color: T.dim; font-size: T.body; wrap: word-wrap; }
             }
         }
         if root.about-open: Sheet {

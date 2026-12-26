@@ -64,7 +64,7 @@ fn allowed(state: &App, p: &str) -> R<FileRec> {
 pub fn reveal(state: &App, path: &str) -> R<()> {
     let known_folder = {
         let g = state.lock();
-        g.folders.contains(path) || g.detail_folders.contains(path) || g.app_folders.contains(path) || g.detail.as_ref().is_some_and(|d| d["scope"].as_str() == Some(path))
+        g.folders.contains(path) || g.detail_folders.contains(path) || g.app_folders.values().any(|f| f.contains(path)) || g.detail.as_ref().is_some_and(|d| d["scope"].as_str() == Some(path))
     };
     if known_folder {
         let m = std::fs::symlink_metadata(path).map_err(|e| e.to_string())?;

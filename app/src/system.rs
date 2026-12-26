@@ -157,6 +157,12 @@ impl Owner {
     }
 }
 
+/// DriveScope's own data folder, in Explorer.
+pub fn open_folder(dir: &std::path::Path) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("Could not open the data folder: {e}"))?;
+    crate::shell::explorer_open(&dir.to_string_lossy());
+    Ok(())
+}
 /// Puts text on the clipboard.
 pub fn copy_text(hwnd: HWND, text: &str) -> Result<(), String> {
     use windows_sys::Win32::System::{DataExchange::*, Memory::*};

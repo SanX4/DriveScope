@@ -15,6 +15,8 @@ pub struct Step {
 pub struct Signature {
     pub id: String,
     pub title: String,
+    /// The kind of thing it is, such as "Developer tools".
+    pub group: String,
     pub what: String,
     /// The badge, and the kind of advice behind it.
     pub badge: String,
@@ -74,6 +76,7 @@ pub fn catalog() -> &'static [Signature] {
             Signature {
                 id: text(&s["id"]),
                 title: text(&s["title"]),
+                group: text(&s["group"]),
                 what: text(&s["what"]),
                 badge: text(&v["advice"][s["advice"].as_str().unwrap_or("")]),
                 advice: text(&s["advice"]),
