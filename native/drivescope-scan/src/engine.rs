@@ -4,7 +4,7 @@
 use crate::winfs::{Dir, Entry};
 use serde_json::{json, Map, Value};
 use std::cmp::{Ordering as Cmp, Reverse};
-use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::*};
@@ -215,6 +215,8 @@ fn path_cmp(a: &str, b: &str) -> Cmp {
 // ---------- per-directory tree node ----------
 struct Node {
     path: String,
+    /// The folder's NTFS file ID, or 0 where folders can only be opened by path.
+    id: u64,
     parent: Option<Arc<Node>>,
     /// Bytes of the whole subtree once the folder is finished.
     size: AtomicU64,
@@ -228,8 +230,8 @@ struct Node {
     is_root: bool,
 }
 impl Node {
-    fn new(path: String, parent: Option<Arc<Node>>, shallow: bool, is_root: bool) -> Arc<Node> {
-        Arc::new(Node { path, parent, size: AtomicU64::new(0), direct: AtomicU64::new(0), files: AtomicU64::new(0), pending: AtomicUsize::new(1), incomplete: AtomicBool::new(shallow), shallow, is_root })
+    fn new(path: String, id: u64, parent: Option<Arc<Node>>, shallow: bool, is_root: bool) -> Arc<Node> {
+        Arc::new(Node { path, id, parent, size: AtomicU64::new(0), direct: AtomicU64::new(0), files: AtomicU64::new(0), pending: AtomicUsize::new(1), incomplete: AtomicBool::new(shallow), shallow, is_root })
     }
     fn mark(&self) {
         self.incomplete.store(true, Relaxed);
@@ -255,7 +257,7 @@ impl Local {
 }
 
 struct Queue {
-    stack: Vec<Arc<Node>>,
+    waiting: VecDeque<Arc<Node>>,
     outstanding: usize,
 }
 
@@ -265,6 +267,8 @@ struct Shared {
     root_lower: String,
     actual_root_lower: Option<String>,
     dedupe: bool,
+    /// The scan root, kept open on an NTFS volume: folders are opened by file ID through it.
+    volume: Option<Dir>,
     queue: Mutex<Queue>,
     wake: Condvar,
     files: AtomicU64,
@@ -273,6 +277,8 @@ struct Shared {
     skipped: AtomicU64,
     links: AtomicU64,
     excluded: AtomicU64,
+    /// How many of the excluded folders are container copies of WinSxS (see `is_container_store`).
+    containers: AtomicU64,
     hardlinks: AtomicU64,
     hardlink_bytes: AtomicU64,
     hardlinks_unchecked: AtomicBool,
@@ -336,6 +342,10 @@ fn trim_root(s: &str) -> &str {
 }
 
 impl Shared {
+    /// Opens a folder of the scan by its file ID, where the scan can do that.
+    fn open_id(&self, node: &Node) -> Option<Dir> {
+        self.volume.as_ref().filter(|_| node.id != 0)?.open_id(node.id).ok()
+    }
     fn cancelled(&self) -> bool {
         self.controls.cancelled.load(Relaxed)
     }
@@ -423,6 +433,16 @@ impl Shared {
     }
 }
 
+/// The copy of WinSxS inside a Windows container layer. Windows' container driver (wcifs) keeps a file open for every
+/// folder there that any program so much as asks about, and does not let go of it: each scan of one such copy took
+/// hundreds of megabytes of Windows' own memory until the next restart, and minutes of time. So a scan does not go in,
+/// unless it was started inside.
+fn is_container_store(parent_lower: &str, name: &str) -> bool {
+    const LAYERS: &str = "\\programdata\\microsoft\\windows\\containers\\layers\\";
+    name.eq_ignore_ascii_case("WinSxS")
+        && parent_lower.find(LAYERS).and_then(|at| parent_lower[at + LAYERS.len()..].split_once('\\')).is_some_and(|(_, rest)| rest == "files\\windows")
+}
+
 /// Lists one directory and returns its child directories, or marks the node incomplete.
 fn process(sh: &Shared, node: &Arc<Node>, local: &mut Local) -> Vec<Arc<Node>> {
     let mut kids: Vec<Arc<Node>> = Vec::new();
@@ -437,27 +457,25 @@ fn process(sh: &Shared, node: &Arc<Node>, local: &mut Local) -> Vec<Arc<Node>> {
         node.mark();
         return kids;
     }
-    let dir = match Dir::open(&node.path) {
-        Ok(d) => d,
-        Err(_) => {
-            sh.skipped.fetch_add(1, Relaxed);
-            node.mark();
-            return kids;
-        }
-    };
     // A folder (or one of its ancestors) may have been replaced by a link after it was queued.
-    let real = dir.final_path();
-    let linked = match (&dir.is_link(), &real, &sh.actual_root_lower) {
+    let is_linked = |dir: &Dir| match (dir.is_link(), dir.final_path(), &sh.actual_root_lower) {
         (Ok(false), Ok(real), Some(actual)) => {
             let expected = format!("{}{}", trim_root(actual), &lower[trim_root(&sh.root_lower).len()..]);
-            trim_root(&real.to_lowercase()) != trim_root(&expected)
+            Some(trim_root(&real.to_lowercase()) != trim_root(&expected))
         }
-        (Ok(true), _, _) | (_, _, None) => true,
-        _ => {
-            sh.skipped.fetch_add(1, Relaxed);
-            node.mark();
-            return kids;
-        }
+        (Ok(true), _, _) | (_, _, None) => Some(true),
+        _ => None,
+    };
+    // What opens by file ID counts only as the folder at the expected path; anything else is judged by its path.
+    let opened = sh.open_id(node).filter(|dir| is_linked(dir) == Some(false)).map(|dir| (dir, Some(false)));
+    let opened = opened.or_else(|| Dir::open(&node.path).ok().map(|dir| {
+        let linked = is_linked(&dir);
+        (dir, linked)
+    }));
+    let Some((dir, Some(linked))) = opened else {
+        sh.skipped.fetch_add(1, Relaxed);
+        node.mark();
+        return kids;
     };
     if linked {
         sh.links.fetch_add(1, Relaxed);
@@ -468,19 +486,26 @@ fn process(sh: &Shared, node: &Arc<Node>, local: &mut Local) -> Vec<Arc<Node>> {
     let (mut files, mut bytes, mut large_count, mut large_bytes) = (0u64, 0u64, 0u64, 0u64);
     let (mut hardlinks, mut hardlink_bytes, mut cloud_files, mut cloud_bytes, mut allocated) = (0u64, 0u64, 0u64, 0u64, 0u64);
     let (mut links, mut excluded) = (0u64, 0u64);
-    let mut dirs: Vec<String> = Vec::new();
+    let mut dirs: Vec<(u64, String)> = Vec::new();
+    let in_container = lower.ends_with("\\files\\windows");
     let result = dir.list(|e: Entry| {
         if sh.cancelled() {
             return false;
         }
         if e.is_dir() {
+            if in_container && is_container_store(&lower, &e.name) {
+                excluded += 1;
+                sh.containers.fetch_add(1, Relaxed);
+                node.mark();
+                return true;
+            }
             let child = join(&node.path, &e.name);
             if sh.req.exclusions.is_empty() || !sh.is_excluded(&child.to_lowercase()) {
                 if e.is_link() {
                     links += 1;
                     node.mark();
                 } else if !node.shallow {
-                    dirs.push(child);
+                    dirs.push((u64::try_from(e.file_id).unwrap_or(0), child));
                 }
             } else {
                 excluded += 1;
@@ -572,15 +597,17 @@ fn process(sh: &Shared, node: &Arc<Node>, local: &mut Local) -> Vec<Arc<Node>> {
     if sh.cancelled() {
         node.mark();
     } else {
-        for path in dirs {
+        for (id, path) in dirs {
             node.pending.fetch_add(1, Relaxed);
-            kids.push(Node::new(path, Some(node.clone()), false, false));
+            kids.push(Node::new(path, id, Some(node.clone()), false, false));
         }
     }
     kids
 }
 
-fn worker(sh: &Shared) {
+/// Half of the workers take the newest folder and half the oldest, so they are spread over the drive. One place that
+/// Windows reads slowly (it opens the folders there one after another) then does not hold up every worker.
+fn worker(sh: &Shared, newest: bool) {
     let mut local = Local::default();
     let mut retained: Vec<Arc<Node>> = Vec::new();
     let mut flushed = Instant::now();
@@ -588,7 +615,7 @@ fn worker(sh: &Shared) {
         let node = {
             let mut q = sh.queue.lock().unwrap_or_else(|e| e.into_inner());
             loop {
-                if let Some(n) = q.stack.pop() {
+                if let Some(n) = if newest { q.waiting.pop_back() } else { q.waiting.pop_front() } {
                     break Some(n);
                 }
                 if q.outstanding == 0 {
@@ -605,7 +632,7 @@ fn worker(sh: &Shared) {
         if !kids.is_empty() {
             let mut q = sh.queue.lock().unwrap_or_else(|e| e.into_inner());
             q.outstanding += kids.len();
-            q.stack.extend(kids);
+            q.waiting.extend(kids);
             drop(q);
             sh.wake.notify_all();
         }
@@ -694,7 +721,7 @@ fn resolve_hardlinks(sh: &Shared) {
     // (name, allocated) of the first name listed for each file ID, per move.
     let mut previous: Vec<Option<(String, u64)>> = (0..moves.len()).map(|_| None).collect();
     for (folder, wanted) in by_folder.values() {
-        let Ok(dir) = Dir::open(&folder.path) else { continue };
+        let Some(dir) = sh.open_id(folder).or_else(|| Dir::open(&folder.path).ok()) else { continue };
         let ids: HashMap<u128, usize> = wanted.iter().map(|&i| (moves[i].id, i)).collect();
         let mut left = ids.len();
         let _ = dir.list(|e: Entry| {
@@ -825,6 +852,7 @@ fn message(sh: &Shared, elapsed_ms: u128, paused: bool, done: bool, light: bool)
         "skipped": sh.skipped.load(Relaxed),
         "links": sh.links.load(Relaxed),
         "excluded": sh.excluded.load(Relaxed),
+        "containers": sh.containers.load(Relaxed),
         "hardlinks": sh.hardlinks.load(Relaxed),
         "hardlinkBytes": sh.hardlink_bytes.load(Relaxed),
         "hardlinksUnchecked": sh.hardlinks_unchecked.load(Relaxed),
@@ -892,30 +920,26 @@ pub fn run(req: Request, controls: Arc<Controls>) -> i32 {
     run_with(req, controls, stdout_sink)
 }
 
-/// Runs the scan to completion, handing every message to `sink`. A sink that returns false (nobody is listening any
-/// more) stops the scan instead of leaving it running unobserved. Returns 0.
-pub fn run_with(req: Request, controls: Arc<Controls>, mut sink: impl FnMut(&Value) -> bool) -> i32 {
-    let mut emit = |value: &Value, controls: &Controls| {
-        if !sink(value) {
-            controls.cancelled.store(true, Relaxed);
-        }
-    };
+/// Everything the workers of one scan share, before the first folder is queued.
+fn shared(req: Request, controls: Arc<Controls>) -> Shared {
     let root = req.root.clone();
     let root_dir = Dir::open(&root).ok();
     let actual_root = root_dir.as_ref().and_then(|d| d.final_path().ok());
     let letter = actual_root.as_ref().filter(|p| p.len() >= 3 && p.as_bytes()[1] == b':').map(|p| format!("{}\\", &p[..2]));
     // Ask the opened folder itself, so a network path (\\server\share) or a folder mounted without a drive letter is
     // judged by its own file system; the drive-letter lookup is only the fallback.
+    let local = letter.is_some();
     let fs_name = root_dir.as_ref().and_then(|d| d.filesystem_name()).or_else(|| letter.and_then(|l| crate::winfs::filesystem_name(&l)));
+    // Not over a network, where a server may refuse file IDs and each refusal costs a round trip.
+    let by_id = local && fs_name.as_ref().is_some_and(|f| f.eq_ignore_ascii_case("NTFS"));
     let dedupe = fs_name.is_some_and(|f| f.eq_ignore_ascii_case("NTFS") || f.eq_ignore_ascii_case("ReFS"));
-    drop(root_dir);
-    let threads = req.threads;
-    let sh = Shared {
+    Shared {
         root_lower: root.to_lowercase(),
         actual_root_lower: actual_root.map(|p| p.to_lowercase()),
         dedupe,
-        controls: controls.clone(),
-        queue: Mutex::new(Queue { stack: Vec::new(), outstanding: 0 }),
+        volume: root_dir.filter(|_| by_id),
+        controls,
+        queue: Mutex::new(Queue { waiting: VecDeque::new(), outstanding: 0 }),
         wake: Condvar::new(),
         files: AtomicU64::new(0),
         folders: AtomicU64::new(0),
@@ -923,6 +947,7 @@ pub fn run_with(req: Request, controls: Arc<Controls>, mut sink: impl FnMut(&Val
         skipped: AtomicU64::new(0),
         links: AtomicU64::new(0),
         excluded: AtomicU64::new(0),
+        containers: AtomicU64::new(0),
         hardlinks: AtomicU64::new(0),
         hardlink_bytes: AtomicU64::new(0),
         hardlinks_unchecked: AtomicBool::new(false),
@@ -943,13 +968,25 @@ pub fn run_with(req: Request, controls: Arc<Controls>, mut sink: impl FnMut(&Val
         children_folders: Mutex::new(TopN::new(LIMIT)),
         measured: Mutex::new(Vec::new()),
         global: Mutex::new(Local::default()),
-        current: Mutex::new(root.clone()),
+        current: Mutex::new(root),
         req,
+    }
+}
+
+/// Runs the scan to completion, handing every message to `sink`. A sink that returns false (nobody is listening any
+/// more) stops the scan instead of leaving it running unobserved. Returns 0.
+pub fn run_with(req: Request, controls: Arc<Controls>, mut sink: impl FnMut(&Value) -> bool) -> i32 {
+    let mut emit = |value: &Value, controls: &Controls| {
+        if !sink(value) {
+            controls.cancelled.store(true, Relaxed);
+        }
     };
-    let mut seeds: Vec<Arc<Node>> = vec![Node::new(root.clone(), None, sh.req.quick, true)];
+    let (root, threads) = (req.root.clone(), req.threads);
+    let sh = shared(req, controls.clone());
+    let mut seeds: Vec<Arc<Node>> = vec![Node::new(root.clone(), 0, None, sh.req.quick, true)];
     if sh.req.quick {
         for dir in quick_roots(&sh) {
-            seeds.push(Node::new(dir, None, false, false));
+            seeds.push(Node::new(dir, 0, None, false, false));
         }
     }
     if keeps_nodes(&sh) {
@@ -960,7 +997,7 @@ pub fn run_with(req: Request, controls: Arc<Controls>, mut sink: impl FnMut(&Val
         q.outstanding = seeds.len();
         // Popped last-first, so the drive root (pushed first) is listed first.
         seeds.reverse();
-        q.stack = seeds;
+        q.waiting = seeds.into();
     }
     let started = Instant::now();
     let (mut paused_total, mut pause_began): (Duration, Option<Instant>) = (Duration::ZERO, None);
@@ -968,8 +1005,9 @@ pub fn run_with(req: Request, controls: Arc<Controls>, mut sink: impl FnMut(&Val
     let long_ago = Instant::now().checked_sub(Duration::from_secs(60)).unwrap_or_else(Instant::now);
     let (mut last_light, mut last_full) = (Instant::now(), long_ago);
     std::thread::scope(|scope| {
-        for _ in 0..threads {
-            scope.spawn(|| worker(&sh));
+        for i in 0..threads {
+            let sh = &sh;
+            scope.spawn(move || worker(sh, i % 2 == 0));
         }
         loop {
             std::thread::sleep(Duration::from_millis(40));
@@ -1063,6 +1101,70 @@ fn quick_roots(sh: &Shared) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_the_winsxs_copy_of_a_container_layer_is_left_out() {
+        let windows = r"c:\programdata\microsoft\windows\containers\layers\862b3a2d\files\windows";
+        assert!(is_container_store(windows, "WinSxS") && is_container_store(windows, "winsxs"));
+        assert!(!is_container_store(windows, "System32"));
+        assert!(!is_container_store(r"c:\windows", "WinSxS"));
+        assert!(!is_container_store(r"c:\work\files\windows", "WinSxS"));
+        assert!(!is_container_store(r"c:\programdata\microsoft\windows\containers\layers\862b3a2d\files\windows\temp", "WinSxS"));
+    }
+    /// Folders are queued, then something else is put in their place before they are read.
+    #[test]
+    fn a_folder_replaced_after_it_was_queued_is_never_read_through_a_link() {
+        use std::fs;
+        let base = std::env::temp_dir().join(format!("ds-replaced-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let (root, outside) = (base.join("root"), base.join("outside"));
+        for dir in ["root/linked", "root/parent/child", "root/swapped", "root/gone", "root/kept", "outside/child"] {
+            fs::create_dir_all(base.join(dir)).unwrap();
+        }
+        for file in ["root/linked/a", "root/parent/child/a", "root/swapped/a", "root/kept/a"] {
+            fs::write(base.join(file), [0; 10]).unwrap();
+        }
+        for file in ["outside/secret", "outside/child/secret"] {
+            fs::write(base.join(file), [0; 7000]).unwrap();
+        }
+        let junction = |at: &std::path::Path| {
+            assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(at).arg(&outside).output().unwrap().status.success());
+        };
+        let req = Request::from_json(&json!({"root": root.to_str().unwrap(), "mode": "full"})).unwrap();
+        let sh = shared(req, Arc::default());
+        let mut local = Local::default();
+        let top = Node::new(sh.req.root.clone(), 0, None, false, true);
+        let kids = process(&sh, &top, &mut local);
+        assert_eq!(kids.len(), 5);
+        if sh.volume.is_some() {
+            assert!(kids.iter().all(|k| k.id != 0), "this test is about folders opened by file ID");
+        }
+        let kid = |name: &str| kids.iter().find(|k| k.path.ends_with(name)).unwrap();
+        let below = process(&sh, kid("parent"), &mut local);
+        // Each original folder still exists elsewhere, so its file ID still opens.
+        for name in ["linked", "parent", "swapped"] {
+            fs::rename(root.join(name), base.join(format!("{name}-moved"))).unwrap();
+        }
+        junction(&root.join("linked"));
+        junction(&root.join("parent"));
+        fs::create_dir(root.join("swapped")).unwrap();
+        fs::write(root.join("swapped/new"), [0; 25]).unwrap();
+        fs::remove_dir(root.join("gone")).unwrap();
+        let mut read = |node: &Arc<Node>| {
+            let before = (sh.bytes.load(Relaxed), sh.links.load(Relaxed), sh.skipped.load(Relaxed));
+            assert!(process(&sh, node, &mut local).is_empty());
+            (sh.bytes.load(Relaxed) - before.0, sh.links.load(Relaxed) - before.1, sh.skipped.load(Relaxed) - before.2)
+        };
+        assert_eq!(read(kid("linked")), (0, 1, 0), "a link in its place is counted as a link");
+        assert_eq!(read(&below[0]), (0, 1, 0), "so is a folder whose parent became a link");
+        assert_eq!(read(kid("swapped")), (25, 0, 0), "another real folder in its place is read as it is now");
+        assert_eq!(read(kid("gone")), (0, 0, 1), "a deleted folder is counted as not read");
+        assert_eq!(read(kid("kept")), (10, 0, 0));
+        assert!(kid("linked").incomplete.load(Relaxed) && below[0].incomplete.load(Relaxed) && kid("gone").incomplete.load(Relaxed));
+        drop(sh);
+        fs::remove_dir(root.join("linked")).unwrap();
+        fs::remove_dir(root.join("parent")).unwrap();
+        fs::remove_dir_all(&base).unwrap();
+    }
     #[test]
     fn extensions_follow_node_rules() {
         assert_eq!(extension("a.TXT"), ".TXT");

@@ -29,6 +29,8 @@ pub struct Stats {
     pub skipped: u64,
     pub links: u64,
     pub excluded: u64,
+    /// The excluded folders that are Windows container copies of WinSxS.
+    pub containers: u64,
     pub hardlinks: u64,
     pub unchecked: u64,
     pub allocated: Option<u64>,
@@ -63,6 +65,7 @@ impl Stats {
             skipped: n("skipped"),
             links: n("links"),
             excluded: n("excluded"),
+            containers: n("containers"),
             hardlinks: n("hardlinks"),
             unchecked: n("hardlinksUnchecked"),
             allocated: v["allocatedBytes"].as_u64(),
@@ -112,8 +115,12 @@ pub fn reasons(s: &Stats, bin: bool) -> Vec<String> {
     if s.links > 0 {
         out.push(format!("{} links were skipped", format::count(s.links)));
     }
-    if s.excluded > 0 {
-        out.push(format!("{} excluded items", format::count(s.excluded)));
+    let excluded = s.excluded.saturating_sub(s.containers);
+    if excluded > 0 {
+        out.push(format!("{} excluded items", format::count(excluded)));
+    }
+    if s.containers > 0 {
+        out.push("Windows' container copy of WinSxS was left out: reading it uses up memory until a restart".into());
     }
     if s.hardlinks > 0 {
         out.push(format!("{} extra hardlink names counted once", format::count(s.hardlinks)));
