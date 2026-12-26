@@ -1,9 +1,9 @@
 'use strict';
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {protectedReason, refusalReason, HARDLINK_NOTE} = require('../ui/protection');
+const {protectedReason, refusalReason, HARDLINK_NOTE} = require('../crates/drivescope-tauri/ui/protection');
 const protectedPath = p => protectedReason(p) !== null;
-// The Rust side (src-tauri/src/protect.rs) applies the same rule to the same cases: test/vectors/protection.json.
+// The Rust side (crates/drivescope-tauri/src/protect.rs) applies the same rule to the same cases: test/vectors/protection.json.
 const vectors = require('./vectors/protection.json');
 
 test('the shared vectors give the same answer in the page and in the cleanup step', () => {

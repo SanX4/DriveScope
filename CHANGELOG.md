@@ -4,8 +4,16 @@ User-facing notes. Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-A pass over the whole interface: bugs, layout, colour and wording, and a faster scan. The Recycle Bin rules are
-unchanged.
+DriveScope gets a native window, with a pass over the whole interface: bugs, layout, colour and wording, and a faster
+scan. The Recycle Bin rules are unchanged.
+
+### New
+
+- **The window is native.** It is drawn by the program itself, so it no longer needs the WebView2 runtime and no browser
+  processes run beside it. An idle window took about 16 MB of memory instead of about 100 MB, measured on one computer.
+  Settings, scan history and the cleanup log are read as before.
+- **A calmer look:** rounded panels on a dark grey background, one accent colour, and the Inter typeface.
+- Setup adds a short README.txt next to the program.
 
 ### Fixed
 

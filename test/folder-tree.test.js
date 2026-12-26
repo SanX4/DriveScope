@@ -1,7 +1,7 @@
 'use strict';
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {expand, leftOut, trail, lookup, paths, MAX_ROWS} = require('../ui/folder-tree');
+const {expand, leftOut, trail, lookup, paths, MAX_ROWS} = require('../crates/drivescope-tauri/ui/folder-tree');
 
 // C:\  (1000)  ├ Users (700): own 50, ├ me (600) └ other (40, so 10 left out)   ├ Windows (250)   └ Temp (0 own, 0)
 const tree = {minSize: 1048576, folders: 9, nodes: [

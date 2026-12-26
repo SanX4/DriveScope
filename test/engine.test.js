@@ -1,6 +1,6 @@
 'use strict';
 // Differential tests: the JavaScript scanner and the native helper must agree on identical fixtures.
-// Skipped automatically when the helper has not been built (cargo build --release in native/drivescope-scan).
+// Skipped automatically when the helper has not been built (cargo build --release -p drivescope-scan).
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
@@ -11,7 +11,7 @@ const crypto = require('node:crypto');
 const {spawnSync} = require('node:child_process');
 const {scan} = require('./helpers/reference/scanner');
 const {scanNative, nativeAvailable} = require('./helpers/reference/native-engine');
-const nativePath = path.resolve(__dirname, '../native/drivescope-scan/target/release/drivescope-scan.exe');
+const nativePath = path.resolve(__dirname, '../target/release/drivescope-scan.exe');
 const built = fsSync.existsSync(nativePath);
 const skip = built ? false : 'native helper not built';
 
@@ -193,7 +193,7 @@ test('two names of one file in one folder: both engines pick the one listed firs
 });
 
 // ---- folder tree (instant drill-down and the map) ----
-const {expand, leftOut} = require('../ui/folder-tree');
+const {expand, leftOut} = require('../crates/drivescope-tauri/ui/folder-tree');
 const treeRows = (result, root) => {
   const x = expand(result.tree);
   assert.ok(x, 'the tree is well formed');

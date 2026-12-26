@@ -1,8 +1,8 @@
 'use strict';
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {capacityBar, rowBar, amount, describeRow, describeBar, sinceLabel, split, usedShare, MIN_VISIBLE} = require('../ui/history-bars');
-const {compare} = require('../ui/scan-history');
+const {capacityBar, rowBar, amount, describeRow, describeBar, sinceLabel, split, usedShare, MIN_VISIBLE} = require('../crates/drivescope-tauri/ui/history-bars');
+const {compare} = require('../crates/drivescope-tauri/ui/scan-history');
 
 const GB = 1024 ** 3;
 const fmt = n => (n / GB).toFixed(1) + ' GB';

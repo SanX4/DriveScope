@@ -8,25 +8,26 @@ Please do not open a public issue. Use GitHub's private reporting instead:
 Say what an attacker can do, how to reproduce it, and your DriveScope and Windows versions. This is
 a small project, so there is no promised response time.
 
-## What is in scope
-
-- Anything that makes a scan read file contents, write, rename, move, delete or change attributes
-  of scanned files. This includes the native scan helper (`native/drivescope-scan`), which must open
-  directories only, for listing, and never a file; a test checks its source for forbidden calls.
-- The helper process boundary: it is started from a fixed path inside the application folder, with
-  no shell, and receives its scan request on standard input only.
-- Recycle Bin cleanup acting on a file that was not selected, was changed after the scan, or sits in
-  a protected location.
-- Report export overwriting an existing file.
-- The installer or uninstaller touching files it does not own.
-- Renderer isolation (context isolation, sandbox, CSP) and the preload API surface.
-
 ## Supported versions
 
 Only the latest release gets fixes.
 
+## What matters most
+
+- A scan that reads file contents, or writes, renames, moves, deletes or changes attributes of
+  anything. The scan engine (`crates/drivescope-scan`) opens folders only, to list them; a test checks
+  its source for forbidden calls.
+- Cleanup that acts on a file that was not selected, was changed after the scan, or is in a protected
+  place.
+- A report that overwrites an existing file.
+- A setup program or uninstaller that touches files it does not own.
+- In the WebView2 edition (1.7.0): the page reaching anything beyond its short list of commands, or
+  naming a path that the current scan did not produce.
+
 ## Good to know
 
-- DriveScope has no accounts, backend, telemetry, uploads or automatic updates.
+- DriveScope has no accounts, server, telemetry, uploads or automatic updates.
+- It runs with your own rights and does not ask for administrator rights.
+- Exported reports, the scan history and the cleanup log contain file and folder paths. History and
+  log stay in `%APPDATA%\DriveScope`.
 - Releases are not code-signed. Check downloads against `SHA256SUMS.txt` from the release.
-- Exported reports and the scan history contain file and folder paths.

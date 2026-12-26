@@ -1,20 +1,49 @@
-# Architecture: how DriveScope works
+# Architecture
 
-Detailed behaviour, limits and developer notes. For installing the app see the [README](../README.md), and for using it see [USAGE.md](USAGE.md). For what changed in each release, see the [changelog](../CHANGELOG.md).
+How DriveScope is put together, and the exact behaviour behind each part. For installing it see the [README](../README.md), for using it the [guide](GUIDE.md), and for its edges [LIMITATIONS.md](LIMITATIONS.md).
 
-- [Scanning](#scanning)
-- [How sizes are counted](#how-sizes-are-counted)
-- [Results and views](#results-and-views)
-- [Folder tree and maps](#folder-tree-and-maps)
-- [Space Explainer](#space-explainer)
-- [Scan history](#scan-history)
-- [Cleanup](#cleanup)
-- [Applications and drivers](#applications-and-drivers)
-- [CSV reports](#csv-reports)
-- [Interface and accessibility](#interface-and-accessibility)
-- [Installer](#installer)
-- [Development and tests](#development-and-tests)
-- [The native window](#the-native-window)
+## Crates
+
+```
+drivescope-app   ──► drivescope-scan
+  │                      ▲
+  └─ file rules of ─► drivescope-tauri
+```
+
+| Folder | What it is |
+|---|---|
+| `crates/drivescope-app` | The program: a native window, drawn by [Slint](https://slint.dev) |
+| `crates/drivescope-scan` | The scan engine. It lists folders and knows nothing of windows. It also builds as a command-line program, for the tests |
+| `crates/drivescope-tauri` | The WebView2 edition, released as 1.7.0: the same rules behind a page in JavaScript (`ui/`). It has its own `Cargo.lock` and is not part of the workspace |
+| `vendor/parley_engine` | Text layout without 3 MB of word dictionaries; see its [`CHANGES.md`](../vendor/parley_engine/CHANGES.md) |
+| `installer/` | The scripts that make and test the downloads |
+| `test/` | Node.js tests of the engine and the page, the recorded answers both editions must give, and tools |
+
+**The file rules exist once.** The scan, stored files, protected places, checks before recycling and CSV reports are modules in `crates/drivescope-tauri/src`, and the native program compiles the same files. A rule changed there changes in both.
+
+**The logic of the page exists twice, and is held together by tests.** Filters, folder tree, maps, breakdown, history and explainer are written in JavaScript in the WebView2 edition and in Rust in the native one. `node test/tools/ui-vectors.js` and `map-vectors.js` record the JavaScript answers in `test/vectors`, and the Rust tests must give the same.
+
+## The native program
+
+- `ui/theme.slint` holds every colour, size, corner and length of time; the map takes its colours from there too. `ui/widgets.slint` has the controls, `views.slint` the pages and `main.slint` the window. [DESIGN.md](DESIGN.md) says how it should look.
+- `src/window.rs` fills the window and carries out what is pressed. Work on the disk runs on threads of its own.
+- The map is drawn into a picture with tiny-skia. `src/morph.rs` matches every arc of the sunburst to itself in the next layout and carries it there. The window asks for one picture per frame it shows, and for none while the map is still.
+- Settings about the look, and the map's style and rings, are in `view-settings.json` beside the other stored files.
+
+## The WebView2 edition
+
+- `ui/` is plain HTML, CSS and JavaScript. `ui/bridge.js` provides `window.driveScope`, the only way the page reaches the rest of the app.
+- The Rust side owns the drive list, the current scan and every operation on the disk or Windows, and checks each request against that scan: the page cannot name a file or folder the scan did not produce.
+- The page is served from the program itself with the policy `default-src 'self'; connect-src ipc: http://ipc.localhost`, and is granted no plugin permissions.
+- WebView2 keeps its own profile (the map style, caches) in `%LOCALAPPDATA%\local.drivescope.desktop`.
+
+## Things that must stay true
+
+- **Scanning opens folders only.** It never opens a file for its data and never writes. `test/native-contract.test.js` checks the engine's source for calls that could.
+- **Only the Recycle Bin.** Files move there after a confirmation and a fresh check, and in no other way.
+- **Every path comes from the current scan.** Nothing acts on a path that a scan did not produce.
+- **A bound is shown as a bound.** Estimates, partial totals and lower limits are labelled.
+- **Stored files keep their format.** Both editions read the same settings, history and cleanup log.
 
 ## Scanning
 
@@ -22,23 +51,21 @@ Detailed behaviour, limits and developer notes. For installing the app see the [
 - **Quick:** files directly at the drive root, and the Downloads, Documents, Desktop, Videos, Pictures and Music folders at that root. On the current user's drive it also scans these folders in local user profiles, and the Known Folder locations Windows reports for the signed-in user, so redirected or localized folders are included when they are on the scanned drive. Personal folders that Windows does not report may need a Full scan.
 - **Full:** all accessible folders on the chosen drive. Permission-denied entries are counted and skipped. The app does not request administrator access.
 - Only one scan runs at a time. The drive and mode are locked while it runs. **Stop scan** keeps partial results and labels them as partial.
-- **Custom folder:** under **Scan scope & exclusions**, choose a folder on the selected drive and run a Quick or Full scan. Quick checks its direct files and the standard personal folders inside it. Full scans everything accessible below it. **Entire drive** resets the scope. Application results for a custom scan are limited to install locations inside it.
+- **Custom folder:** in **Settings > Scanning**, choose a folder on the selected drive and run a Quick or Full scan. Quick checks its direct files and the standard personal folders inside it. Full scans everything accessible below it. **Entire drive** resets the scope. Application results for a custom scan are limited to install locations inside it.
 - **Exclusions** are saved in the current Windows user's local DriveScope settings, per volume and not per drive letter. A volume is identified by its serial number, so a removable drive that gets another letter keeps its own exclusions and never takes another drive's. A drive that reports no serial number is keyed by its letter. Entries saved under a drive letter by earlier versions are still read, and move to the volume key the next time exclusions are saved. Changes apply to the next scan, and folder exploration uses that scan's exclusions. Excluded contents do not count towards scanned totals, so the sizes of their parent folders are partial. Existing results keep their original scope until you rescan. Junctions and paths outside the chosen drive are rejected.
 - Network drives are not listed.
 
 ### The scan engine
 
-One engine, written in Rust (`native/drivescope-scan`), runs on its own thread inside the program. It asks Windows for each folder's listing in bulk and gets names, sizes, dates, attributes and file IDs without opening any file. It opens folders only, to list them, and never opens a file for its data. On a local NTFS drive it opens each folder by the file ID from its parent's listing, because Windows opens the folders of one parent by path one after another. A folder opened that way is used only if it is not a link and lies at the expected path; otherwise the engine opens it by path, as on other drives. The same engine also builds as a command-line program, `drivescope-scan.exe`, which the tests and the benchmark use.
+One engine (`crates/drivescope-scan`) runs on its own thread inside the program. It asks Windows for each folder's listing in bulk and gets names, sizes, dates, attributes and file IDs without opening any file. It opens folders only, to list them, and never opens a file for its data. On a local NTFS drive it opens each folder by the file ID from its parent's listing, because Windows opens the folders of one parent by path one after another. A folder opened that way is used only if it is not a link and lies at the expected path; otherwise the engine opens it by path, as on other drives. The same engine also builds as a command-line program, `drivescope-scan.exe`, which the tests and the benchmark use.
 
 Junctions, symbolic links and Windows app-execution aliases (the `WindowsApps` shortcuts) are skipped. Windows lists cloud-sync folders such as OneDrive and Phone Link as links, although they are ordinary folders; they are read, and links are told from ordinary folders by asking for each entry's real type.
-
-The tests compare it with a second scanner written independently in JavaScript (`test/helpers/reference`). That scanner was the fallback in 1.6.1 and earlier and is no longer part of the app.
 
 ### Speed
 
 A background worker, bounded metadata requests, a bounded memory heap, throttled progress events and paged lists keep the interface responsive. Speed depends on the type of storage, the number of files and permissions. Full scans are folder scans, not NTFS MFT scans.
 
-- These were measured with the engine as a separate program (1.6.1). `node build/bench-scan.js` repeats the comparison with the reference scanner and reports peak memory: on a generated tree of 300,000 files in 30,000 folders on an SSD, with a warm cache, the engine took 1.2 s.
+- These were measured with the engine as a separate program (1.6.1). `node test/tools/bench-scan.js` repeats the comparison with the reference scanner and reports peak memory: on a generated tree of 300,000 files in 30,000 folders on an SSD, with a warm cache, the engine took 1.2 s.
 - On real SSD drives A system drive with 1.06 million files took 13.5 to 20 s the first time and 6 to 8 s on repeats. A data drive with 547,000 files took 4.4 s the first time and 2.1 s on repeats.
 - A first scan reads folder listings from disk, and a repeat finds many of them in the Windows cache. A fully cold run (right after boot, or with the cache flushed) needs administrator rights and was not forced, so the first-time figures are only partly cold. No hard disk or remote network share has been measured.
 
@@ -68,7 +95,7 @@ A background worker, bounded metadata requests, a bounded memory heap, throttled
 - The **Sunburst** style draws the same tree as rings: the folder shown in the middle, its contents in ring 1 and each later ring one folder level deeper, with 1 to 4 rings (3 by default). Each arc's angle is in proportion to its size. Opening an arc, going up and changing the number of rings never scan anything.
 - Arcs narrower than about 9 pixels along their ring (never less than 2 degrees) are merged into one hatched "smaller items" arc, so every ring adds up exactly to the arc it sits on. Folders the tree left out keep their own "Smaller folders" arc. Partial folders keep a dashed edge, and an arc you can open is always wide enough to select.
 - Each arc you can open is a labelled button. One of them is the tab stop and the arrow keys move between them.
-- The chosen style and number of rings are kept in the window's local storage on this PC. Without them the Map tab opens as a treemap with three rings. The geometry is in `ui/sunburst.js`, which has no interface code and is unit-tested.
+- The chosen style and number of rings are kept on this PC. The geometry is in `sunburst.rs` and `treemap.rs`, which have no interface code and are unit-tested.
 
 ## Space Explainer
 
@@ -96,12 +123,12 @@ The tab removes nothing and runs no command. **Copy** puts the command shown on 
 - A folder that is among the 200 largest in only one of the two scans cannot be measured exactly. In the other scan it was at most the size of the smallest folder kept (or the 10 MB folder minimum), so its change is shown as a bound, with "≥" (grew at least) or "≤" (shrank at least) and a striped bar.
 - **Earlier scans** lists the newest four, with how full the drive was then. **Show all** lists the rest.
 - The file is written through a temporary file and a rename. A damaged file is set aside as `scan-history.json.bad` and history starts again.
-- History stays on this PC and contains folder names. It is on by default. Turning off **Remember finished scans on this PC** in **Scan scope & exclusions** stops new summaries. What is already stored stays until you clear it, and a damaged history file does not turn the setting back on. **Clear history** (selected twice) removes one drive's summaries.
+- History stays on this PC and contains folder names. It is on by default. Turning off **Remember finished scans on this PC** in **Settings > History and data** stops new summaries. What is already stored stays until you clear it, and a damaged history file does not turn the setting back on. **Clear history** (selected twice) removes one drive's summaries.
 
 ## Cleanup
 
 - Cleanup is a separate step that you confirm. Before moving each selected file, DriveScope checks that it still has its recorded identity, size, modification time and allowed location. Changed, linked, protected and out-of-scope files are refused. Rescan changed files before cleaning them up.
-- These can be viewed but never recycled through the app: Windows, Program Files, ProgramData, AppData, the Recycle Bin, System Volume Information, `Windows.old` and the other upgrade and recovery folders, files directly at the drive root, anything inside a `.git`, `.ssh`, `.gnupg`, `.aws`, `.azure` or `.kube` folder, files that look like secrets (`.env`, SSH keys, `*.kdbx`, `*.pfx`, `*.p12`), cloud-only files, and files with more than one hardlink name. They show a tag and a disabled checkbox. The same rules are applied again to the file's current state when you confirm. The rules are in `src-tauri/src/protect.rs`, and `ui/protection.js` applies the same ones to label rows; a shared list of test cases keeps the two in step.
+- These can be viewed but never recycled through the app: Windows, Program Files, ProgramData, AppData, the Recycle Bin, System Volume Information, `Windows.old` and the other upgrade and recovery folders, files directly at the drive root, anything inside a `.git`, `.ssh`, `.gnupg`, `.aws`, `.azure` or `.kube` folder, files that look like secrets (`.env`, SSH keys, `*.kdbx`, `*.pfx`, `*.p12`), cloud-only files, and files with more than one hardlink name. They show a tag and a disabled checkbox. The same rules are applied again to the file's current state when you confirm. The rules are in `crates/drivescope-tauri/src/protect.rs`. In the WebView2 edition `ui/protection.js` applies the same ones to label rows; a shared list of test cases keeps the two in step.
 - The confirmation shows the total size, and adds a line when selected files are in a OneDrive folder. A result card then shows what moved, the free space and Recycle Bin size before and after, and anything left in place. Space comes back when you empty the Recycle Bin in Windows. DriveScope has no permanent-delete or empty-the-bin button.
 - The confirmation is a Windows dialog with **Cancel** as the default button. Closing it cancels.
 - Cleanup recycles through the Windows shell's `ITransferSource::RecycleItem` (the [`trash`](https://github.com/Byron/trash-rs) crate), which only recycles: when Windows cannot recycle an item (the bin is off for that drive, or the file is too large for it) the call fails and the file stays. DriveScope reports this, checks whether the file is still there, and compares the Recycle Bin's size and item count (`SHQueryRecycleBinW`) before and after. That failure path comes from the crate's source and has not been tested with the bin turned off, because that needs a Windows setting changed. The normal path was tested: a disposable file moved to the bin.
@@ -127,13 +154,16 @@ The tab removes nothing and runs no command. **Copy** puts the command shown on 
 ## Interface and accessibility
 
 - **Ctrl** with **+** or **=**, **Ctrl** with **-**, and **Ctrl+0** enlarge, reduce and reset the interface, from 75% to 200%.
-- Reduced motion turns off animation. Reduced transparency uses solid surfaces, and increased contrast makes the edges between surfaces clearer. The layout adapts to narrow windows and enlarged text.
-- The icon is `src-tauri/icons/icon.ico` and the sidebar mark is `ui/assets/drivescope-mark.svg`. The logo files and the scripts that rebuild them are described in the [brand kit](../brand/README.md).
+- Every control has a name for screen readers, through AccessKit, and can be reached with the keyboard.
+- Movement stops when Windows asks for none, or with **Less movement** in Settings. In a Windows contrast theme only the system's colours are used and shapes get edges.
+- The layout adapts to narrow windows and enlarged text.
+- The icon and the mark in the window come from the [logo kit](../brand/README.md).
 
 ## Installer
 
-- The setup program (NSIS, built by Tauri's bundler with `src-tauri/installer-hooks.nsh`) installs for your Windows account, into `%LOCALAPPDATA%\DriveScope` unless you choose another folder. It adds a Start menu entry, offers a desktop shortcut and can start DriveScope when it finishes. `/S` installs silently and `/NS` creates no shortcuts.
-- It works offline where the WebView2 runtime is present (Windows 11 and updated Windows 10). Otherwise it downloads the runtime from Microsoft.
+- The setup program (NSIS, built by Tauri's bundler with `installer/hooks.nsh`) installs for your Windows account, into `%LOCALAPPDATA%\DriveScope` unless you choose another folder. It adds a Start menu entry, offers a desktop shortcut and can start DriveScope when it finishes. `/S` installs silently and `/NS` creates no shortcuts.
+- The native edition works offline and needs nothing else. The WebView2 edition needs the WebView2 runtime, which is part of Windows 11 and of updated Windows 10; its setup program downloads it from Microsoft if it is missing.
+- Both editions have the same identity in Windows, so one replaces the other.
 - It refuses a folder that holds other files and is not an existing DriveScope.
 - An installed DriveScope 1.6.1 or earlier is removed with its own uninstaller first. App data is kept.
 - Uninstalling removes only the files it installed, keeps anything else in the folder, and keeps the app data.
@@ -141,34 +171,15 @@ The tab removes nothing and runs no command. **Copy** puts the command shown on 
 - The portable file is the same program, run from anywhere.
 - Builds are not code-signed, and there are no automatic updates.
 
-## How it is put together
-
-- `ui/` is the interface: plain HTML, CSS and JavaScript. `ui/bridge.js` provides `window.driveScope`, the only way it reaches the rest of the app.
-- `src-tauri/` is the program. It owns the drive list, the current scan and every operation on the disk or Windows, and checks each request against that scan: the page cannot name a file or folder the scan did not produce. Scan history and the Space Explainer's matching run in the page, over three fixed file commands for the history file and an existence check for marker files inside the scan.
-- The page is served from the program itself with the policy `default-src 'self'; connect-src ipc: http://ipc.localhost`. It is granted no plugin permissions.
-- WebView2 keeps its own profile (the map style, caches) in `%LOCALAPPDATA%\local.drivescope.desktop`. Settings, history and the cleanup log stay in `%APPDATA%\DriveScope`.
-
 ## Development and tests
 
 The build commands are in the [README](../README.md#build-from-source).
 
-- `npm start` builds and runs a development copy. `npm run build` writes the setup program and the portable file to `release/` and checks that the program needs no Visual C++ runtime.
-- `npm test` covers the interface's pure modules and the engine as a command-line program, including parity with the reference scanner (those tests are skipped until `drivescope-scan.exe` is built) and a check that the engine's source makes no calls that write or open files for their data.
-- `npm run test:rust` covers the engine and the program's own rules: path containment, protected places, the checks before recycling, the cleanup log, settings, application lists and CSV reports.
+- `cargo test --workspace` covers the engine and the native program: path containment, protected places, the checks before recycling, the cleanup log, settings, application lists, CSV reports, the recorded answers, and the contrast of every text colour (WCAG AA).
+- `cargo test --manifest-path crates/drivescope-tauri/Cargo.toml` covers the WebView2 edition's Rust side.
+- `npm test` covers the page's modules and the engine as a command-line program, including a comparison with a second scanner written independently in JavaScript (`test/helpers/reference`). The engine's tests are skipped until `cargo build --release -p drivescope-scan` has run.
 - Tests that mount discs and virtual disks are opt-in: set `DRIVESCOPE_TEST_ISO=1`, or set `DRIVESCOPE_TEST_VHD=1` in an elevated shell.
-- `npm run verify-ui` builds the program with the `verify-hooks` feature, which scripts the dialogs and the recycle and adds fixture drives, and drives its real window over WebView2's debugging port. Scans, stored files and file checks are real; it does not recycle your files or open Explorer. The shipped build has none of these hooks.
-- `powershell -NoProfile -ExecutionPolicy Bypass -File build/verify-installer.ps1 [-OldSetup <1.6.1 Setup>]` runs real install, reinstall, uninstall and upgrade checks in a disposable folder, and removes it afterwards. It refuses to run if DriveScope is already installed.
-- `node build/third-party-licenses.js` rewrites `THIRD-PARTY-LICENSES.txt` after the Rust dependencies change; with `app` after it, the native window's list.
-
-## The native window
-
-`app/` holds a second interface for the same program, written in Rust with [Slint](https://slint.dev). It draws its own window, so no WebView2 processes run beside it. It is not in a release yet.
-
-- It uses the scan engine and the file rules of the released app directly: `native/drivescope-scan`, and the modules of `src-tauri/src` that hold the scan, stored files, protected places, checks before recycling and CSV reports. A rule changed there changes in both.
-- The logic that the released interface has in JavaScript (filters, folder tree, maps, breakdown, history, explainer) is ported to Rust. `node build/ui-vectors.js` records the JavaScript answers in `test/vectors/ui.json`, and the Rust tests must give the same ones.
-- `app/ui` describes the window and `app/src` fills it. The map is drawn into a picture with tiny-skia. Its style and number of rings are kept in `view-settings.json` beside the other stored files.
-- Every colour, size, corner and length of time is in `app/ui/theme.slint`; the map takes its colours from there too. The tests in `app/src/theme.rs` fail when text on any of those colours falls below the WCAG AA contrast.
-- The sunburst moves as one object: `app/src/morph.rs` matches every arc to itself in the next layout and carries it there. The window asks for one picture per frame it shows, and none while the map is still. With reduced motion each change is immediate.
-- `npm run start:native` runs it. `npm run build:native` writes `release/DriveScope-<version>-Native-Setup.exe` and `-Native-Portable.exe`; the setup program has the identity of the released one, so it replaces an installed DriveScope.
-- `app/vendor/parley_engine` leaves out 3 MB of word dictionaries; see its `CHANGES.md`.
-- The `verify-hooks` feature gives it the same scripted dialogs and simulated recycle as the released app's tests.
+- The cargo feature `verify-hooks` scripts the dialogs and the recycle and adds a made-up drive. The packaging scripts refuse a program that contains it. `npm run verify-ui` uses it to drive the real window of the WebView2 edition, and `test/tools/screenshots.ps1` to take the pictures in `docs/images`.
+- `installer/verify-installer.ps1` runs real install, reinstall, uninstall and upgrade checks in a disposable folder and removes it afterwards; `-Native` does so for the native edition. It refuses to run if DriveScope is already installed.
+- `node installer/third-party-licenses.js` rewrites `THIRD-PARTY-LICENSES.txt` after the Rust dependencies change; with `tauri` after it, the WebView2 edition's list.
+- The `checks` workflow on GitHub runs all of this, including the disc, virtual disk and installer tests.

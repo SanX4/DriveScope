@@ -1,6 +1,6 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {filterRows} = require('../ui/filters');
+const {filterRows} = require('../crates/drivescope-tauri/ui/filters');
 test('date filters use modification time and sort ties deterministically',()=>{
   const rows=[{name:'new',path:'b',size:5,modified:Date.UTC(2026,9,1),kind:'Other'},{name:'old',path:'a',size:5,modified:Date.UTC(2024,0,1),kind:'Video'},{name:'unknown',path:'c',size:null,kind:'Folder'}];
   assert.deepEqual(filterRows(rows,{olderMonths:12,now:Date.UTC(2026,9,10)}).map(f=>f.name),['old']);

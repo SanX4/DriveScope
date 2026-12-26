@@ -1,5 +1,5 @@
 'use strict';
-// Runs the optional native scan helper (native/drivescope-scan) and presents its output in exactly
+// Runs the optional native scan helper (crates/drivescope-scan) and presents its output in exactly
 // the shape src/scanner.js produces, so the rest of the app cannot tell the two engines apart.
 // The helper only lists directories. File identities used by the recycle safety check are read
 // here, afterwards, with ordinary metadata queries for the few retained rows.
