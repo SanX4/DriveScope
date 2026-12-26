@@ -3,4 +3,5 @@ release/
 *.log
 native/**/target/
 src-tauri/target/
+app/target/
 src-tauri/gen/

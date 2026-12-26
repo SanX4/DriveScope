@@ -1,0 +1,102 @@
+// Every value of DriveScope's look: colours, type, shape, spacing and time. The views and the map take theirs from here.
+// Calm and soft: rounded panels ("islands") lie on a plain desk and are told apart by shade, not by outlines. One accent,
+// from the logo's blue, marks what is chosen and the one main button. Colour otherwise only says what a thing is.
+import "fonts/Inter-Regular.ttf";
+import "fonts/Inter-Medium.ttf";
+import "fonts/Inter-SemiBold.ttf";
+
+export global T {
+    // Windows' high-contrast theme, set from Rust. While `strong`, only the system's colours are used and shapes get edges.
+    in property <bool> strong;
+    in property <color> sys-back;
+    in property <color> sys-text;
+    in property <color> sys-high;
+    in property <color> sys-on-high;
+    in property <color> sys-dim;
+
+    // Surfaces, from the back to the front
+    out property <color> desk: strong ? sys-back : #16171b;
+    out property <color> well: strong ? sys-back : #131418;
+    out property <color> island: strong ? sys-back : #1f2025;
+    out property <color> sheet: strong ? sys-back : #25262c;
+    out property <color> pop: strong ? sys-back : #2b2d34;
+    out property <color> raised: strong ? sys-back : #2a2c33;
+    out property <color> raised-over: strong ? sys-back : #353740;
+    out property <color> row-over: strong ? sys-back : #25262c;
+    out property <color> row-on: strong ? sys-back : #292d3d;
+    out property <color> line: strong ? sys-text : #2c2e35;
+    out property <color> veil: #0b0c0fa6;
+    out property <color> shadow: strong ? transparent : #00000080;
+
+    // Words
+    out property <color> text: strong ? sys-text : #ecedf2;
+    out property <color> dim: strong ? sys-text : #b5b8c4;
+    out property <color> faint: strong ? sys-text : #9a9dac;
+
+    // Chosen, on, and the main button
+    out property <color> accent: strong ? sys-high : #8fa8ff;
+    out property <color> accent-over: strong ? sys-high : #a5b9ff;
+    out property <color> accent-soft: strong ? sys-back : #2f3654;
+    out property <color> accent-soft-over: strong ? sys-back : #3a4268;
+    out property <color> accent-text: strong ? sys-text : #dfe6ff;
+    out property <color> accent-ink: strong ? sys-on-high : #141a30;
+
+    // Parts of controls
+    out property <color> track: strong ? sys-dim : #363842;
+    out property <color> thumb: strong ? sys-back : #383b45;
+    out property <color> thumb-over: strong ? sys-back : #41444f;
+    out property <color> knob: strong ? sys-text : #f1f2f7;
+    out property <color> scroll: strong ? sys-text : #4a4d59;
+    out property <color> used: strong ? sys-text : #737a96;
+
+    // What a figure says
+    out property <color> warn: strong ? sys-text : #e6c17c;
+    out property <color> grew: strong ? sys-high : #ee8f88;
+    out property <color> freed: strong ? sys-text : #84cfa3;
+
+    // The map: one hue per item, each ring further out a step closer to the island
+    out property <[color]> hues: [#556cbc, #377a78, #7b62b5, #a55877, #8c6a37, #497b59];
+    out property <[float]> rings: [0, 0.26, 0.44, 0.56];
+    out property <color> file: #666b7c;
+    out property <color> files: #4b4f5d;
+    out property <color> rest: #3b3e49;
+    out property <color> on-chart: strong ? sys-text : #f6f7fb;
+    out property <length> gauge: 164px;          // radius
+
+    // Type: Inter. What matters is heavier, not only brighter.
+    out property <string> family: "Inter";
+    out property <string> mono: "Cascadia Mono";
+    out property <length> small: 12px;
+    out property <length> body: 13px;
+    out property <length> strong-line: 14px;
+    out property <length> heading: 16px;
+    out property <length> title: 24px;
+    out property <length> figure: 26px;
+    out property <length> huge: 46px;
+    out property <int> medium: 500;
+    out property <int> semibold: 600;
+
+    // Shape and room
+    out property <length> r-island: 20px;
+    out property <length> r-sheet: 24px;
+    out property <length> r-pop: 16px;
+    out property <length> r-card: 14px;
+    out property <length> r-row: 12px;
+    out property <length> r-check: 6px;
+    out property <length> control: 32px;          // height of a button or a field; its ends are round
+    out property <length> pad: 16px;              // inside an island
+    out property <length> gap: 12px;              // between islands
+    out property <length> edge: strong ? 1px : 0px;
+
+    // Movement answers something the person did, eases out, and is over quickly. None when Windows asks for none.
+    in property <bool> still;
+    out property <duration> quick: still ? 0ms : 150ms;
+    out property <duration> glide: still ? 0ms : 220ms;
+    out property <duration> slow: still ? 0ms : 520ms;
+    out property <duration> map-reveal: 1100ms;
+    out property <duration> map-open: 620ms;
+    out property <duration> map-rings: 520ms;
+    out property <duration> map-light: 180ms;       // an arc lighting up under the pointer
+    out property <duration> map-style: 760ms;
+    out property <duration> gauge-turn: 420ms;
+}

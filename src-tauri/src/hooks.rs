@@ -1,10 +1,8 @@
 //! Test hooks for `npm run verify-ui`. Compiled only with the cargo feature `verify-hooks`, which a shipped build
 //! never enables: there the dialogs are Windows' own, the recycle is real and no command below exists.
-use crate::state::App;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
-use std::sync::{Arc, Mutex};
-use tauri::State;
+use std::sync::Mutex;
 
 #[derive(Default)]
 struct Script {
@@ -56,8 +54,7 @@ pub fn launched(what: String) -> bool {
 }
 
 /// Replaces the script. Fields: folders[], saves[] (a path or null = cancelled), confirms[] (bool), recycle.
-#[tauri::command]
-pub fn test_script(script: Value) {
+pub fn set(script: &Value) {
     with(|s| {
         let list = |k: &str| script[k].as_array().cloned().unwrap_or_default();
         s.folders = list("folders").iter().map(|v| v.as_str().map(str::to_owned)).collect();
@@ -70,26 +67,7 @@ pub fn test_script(script: Value) {
         s.launched.clear();
     });
 }
-#[tauri::command]
-pub fn test_seen() -> Value {
+/// What was asked and opened since the last `set`.
+pub fn seen() -> Value {
     with(|s| json!({"confirms": s.confirm_seen, "recycled": s.recycled, "launched": s.launched}))
-}
-/// Adds a fixture folder as a drive (the real drives are never touched by the tests) with a fixed application list.
-#[tauri::command]
-pub fn test_add_drive(state: State<'_, Arc<App>>, root: String, apps: Vec<Value>) -> Value {
-    state.add_test_drive(root, apps)
-}
-#[tauri::command]
-pub fn test_env(name: String, value: Option<String>) {
-    match value {
-        Some(v) => std::env::set_var(name, v),
-        None => std::env::remove_var(name),
-    }
-}
-/// Sets the free space Windows "reports" for a fixture drive.
-#[tauri::command]
-pub fn test_set_free(state: State<'_, Arc<App>>, root: String, free: u64) {
-    for d in state.lock().drives.iter_mut().filter(|d| d.root == root) {
-        d.free = free;
-    }
 }

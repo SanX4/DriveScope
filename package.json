@@ -8,9 +8,11 @@
   "scripts": {
     "start": "cargo run --manifest-path src-tauri/Cargo.toml",
     "test": "node --test test/*.test.js",
-    "test:rust": "cargo test --locked --manifest-path native/drivescope-scan/Cargo.toml && cargo test --locked --manifest-path src-tauri/Cargo.toml",
+    "test:rust": "cargo test --locked --manifest-path native/drivescope-scan/Cargo.toml && cargo test --locked --manifest-path src-tauri/Cargo.toml && cargo test --locked --manifest-path app/Cargo.toml",
     "verify-ui": "node build/verify-ui.js",
-    "build": "node build/build-release.js"
+    "build": "node build/build-release.js",
+    "start:native": "cargo run --manifest-path app/Cargo.toml",
+    "build:native": "node build/build-native.js"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.1"

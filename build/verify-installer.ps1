@@ -1,14 +1,16 @@
 # Install, reinstall and uninstall release\DriveScope-<version>-Setup.exe in a disposable folder, and check that it
 # never ends a running app, never touches unrelated files and keeps the app data. With -OldSetup (a 1.6.1 or earlier
 # Electron installer) it also checks the upgrade from that version. Per-user only; run it on a machine or account with
-# no DriveScope installed (it creates and removes the Start menu and desktop shortcuts).
-param([string]$OldSetup)
+# no DriveScope installed (it creates and removes the Start menu and desktop shortcuts). -Native tests the two files
+# of build/build-native.js; with -TauriSetup it also checks that they replace an installed Tauri version.
+param([string]$OldSetup,[switch]$Native,[string]$TauriSetup)
 $ErrorActionPreference='Stop'
 $testBase=Join-Path ([IO.Path]::GetTempPath()) ('drivescope-installer-test-'+[guid]::NewGuid().ToString('N'))
 $testRoot=Join-Path $testBase 'DriveScope'
 $version=(Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '..\package.json')|ConvertFrom-Json).version
-$setup=Join-Path $PSScriptRoot "..\release\DriveScope-$version-Setup.exe"
-$portable=Join-Path $PSScriptRoot "..\release\DriveScope-$version-Portable.exe"
+$kind=if($Native) {'Native-'} else {''}
+$setup=Join-Path $PSScriptRoot "..\release\DriveScope-$version-${kind}Setup.exe"
+$portable=Join-Path $PSScriptRoot "..\release\DriveScope-$version-${kind}Portable.exe"
 $uninstallKey='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DriveScope'
 $oldKey='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\7292fbac-2643-50a2-9a33-841e1ed48ed3'
 $desktopLink=Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'DriveScope.lnk'
@@ -87,6 +89,17 @@ try {
     Check ((Uninstall $newRoot) -eq 0) 'The new version uninstalls'
   }
 
+  if($TauriSetup) {
+    $same=Join-Path $testBase 'same\DriveScope'
+    Check ((Run $TauriSetup @('/S',"/D=$same")) -eq 0) 'The Tauri version installs'
+    $before=(Get-FileHash (Join-Path $same 'DriveScope.exe')).Hash
+    Check ((Install $same) -eq 0) 'Setup upgrades it in place'
+    Check ((Get-FileHash (Join-Path $same 'DriveScope.exe')).Hash -ne $before) 'The program is the new one'
+    Check (@(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object {$_.DisplayName -eq 'DriveScope'}).Count -eq 1) 'Windows lists DriveScope once'
+    Check (Test-Path -LiteralPath $settingsSentinel) 'Application data survives this upgrade'
+    Check ((Uninstall $same) -eq 0) 'It uninstalls'
+  }
+
   $running=Start-Process -FilePath $portable -PassThru
   Start-Sleep -Seconds 4
   Check (!$running.HasExited) 'The portable program starts on its own'
@@ -94,7 +107,7 @@ try {
   Write-Output 'Installer lifecycle verification passed.'
 } finally {
   if($running -and !$running.HasExited) {Stop-Process -Id $running.Id -Force}
-  foreach($dir in $testRoot,(Join-Path $testBase 'no-shortcuts'),(Join-Path $testBase 'new\DriveScope')) {
+  foreach($dir in $testRoot,(Join-Path $testBase 'no-shortcuts'),(Join-Path $testBase 'new\DriveScope'),(Join-Path $testBase 'same\DriveScope')) {
     if(Test-Path (Join-Path $dir 'uninstall.exe')) {try {Uninstall $dir | Out-Null} catch {}}
   }
   Start-Sleep -Seconds 2
