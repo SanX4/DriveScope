@@ -206,8 +206,12 @@ export component Main inherits Window {
     in property <[MapRow]> rows;
     in property <[Label]> labels;
     in property <bool> labels-on;
+    in property <bool> centre-on: true;
     in property <int> lit: -1;
     in property <image> chart;
+    // While the map moves, its picture is asked for once per frame shown.
+    in-out property <bool> moving;
+    pure callback chart-frame(duration) -> image;
     in property <string> centre-name;
     in property <string> centre-size;
     in property <string> centre-hint;
@@ -416,14 +420,21 @@ export component Main inherits Window {
                             changed width => { root.chart-resized(); }
                             changed height => { root.chart-resized(); }
                             accessible-role: image; accessible-label: root.chart-spoken;
-                            Image { width: 100%; height: 100%; source: root.chart; image-fit: fill; accessible-role: none; }
+                            Image {
+                                // The round charts are drawn no larger than the square they fill, on whole pixels of the screen.
+                                property <bool> round: !root.has-map || root.sunburst;
+                                width: round ? min(parent.width, parent.height) : parent.width; height: round ? self.width : parent.height;
+                                x: floor((parent.width - self.width) / 2 / 1phx) * 1phx; y: floor((parent.height - self.height) / 2 / 1phx) * 1phx;
+                                source: root.moving ? root.chart-frame(animation-tick()) : root.chart; image-fit: fill; accessible-role: none;
+                            }
                             for l in root.labels: VerticalLayout {
                                 x: l.x; y: l.y; width: l.w;
-                                Text { height: 18px; text: l.text; color: T.on-chart; font-size: T.small; font-weight: T.medium; overflow: elide; horizontal-alignment: l.centred ? center : left; vertical-alignment: center; opacity: root.labels-on ? 1 : 0; accessible-role: none; animate opacity { duration: T.quick; } }
-                                if l.more != "": Text { text: l.more; color: T.on-chart; font-size: T.small; overflow: elide; opacity: root.labels-on ? 1 : 0; accessible-role: none; animate opacity { duration: T.quick; } }
+                                Text { height: 18px; text: l.text; color: T.on-chart; font-size: T.small; font-weight: T.medium; overflow: elide; horizontal-alignment: l.centred ? center : left; vertical-alignment: center; opacity: root.labels-on ? 1 : 0; accessible-role: none; animate opacity { duration: root.labels-on ? T.glide : 0ms; } }
+                                if l.more != "": Text { text: l.more; color: T.on-chart; font-size: T.small; overflow: elide; opacity: root.labels-on ? 1 : 0; accessible-role: none; animate opacity { duration: root.labels-on ? T.glide : 0ms; } }
                             }
                             if !root.has-map || root.sunburst: VerticalLayout {
                                 width: root.centre-width; x: (parent.width - self.width) / 2; y: 0; height: 100%; alignment: center; spacing: root.has-map ? 2px : 4px;
+                                opacity: root.centre-on ? 1 : 0; animate opacity { duration: root.centre-on ? T.glide : 0ms; }
                                 Text { text: root.centre-size; color: T.text; font-size: root.has-map ? min(22px, max(13px, root.centre-width * 0.19)) : min(T.huge, root.centre-width * 0.24); font-weight: root.has-map ? T.semibold : T.medium; horizontal-alignment: center; overflow: elide; accessible-role: none; }
                                 Text { text: root.centre-name; color: T.dim; font-size: T.body; horizontal-alignment: center; overflow: elide; accessible-role: none; }
                                 if root.centre-hint != "" && root.centre-width >= 90px: Text { text: root.centre-hint; color: T.faint; font-size: T.small; horizontal-alignment: center; overflow: elide; accessible-role: none; }

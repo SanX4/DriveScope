@@ -168,6 +168,7 @@ The build commands are in the [README](../README.md#build-from-source).
 - The logic that the released interface has in JavaScript (filters, folder tree, maps, breakdown, history, explainer) is ported to Rust. `node build/ui-vectors.js` records the JavaScript answers in `test/vectors/ui.json`, and the Rust tests must give the same ones.
 - `app/ui` describes the window and `app/src` fills it. The map is drawn into a picture with tiny-skia. Its style and number of rings are kept in `view-settings.json` beside the other stored files.
 - Every colour, size, corner and length of time is in `app/ui/theme.slint`; the map takes its colours from there too. The tests in `app/src/theme.rs` fail when text on any of those colours falls below the WCAG AA contrast.
+- The sunburst moves as one object: `app/src/morph.rs` matches every arc to itself in the next layout and carries it there. The window asks for one picture per frame it shows, and none while the map is still. With reduced motion each change is immediate.
 - `npm run start:native` runs it. `npm run build:native` writes `release/DriveScope-<version>-Native-Setup.exe` and `-Native-Portable.exe`; the setup program has the identity of the released one, so it replaces an installed DriveScope.
 - `app/vendor/parley_engine` leaves out 3 MB of word dictionaries; see its `CHANGES.md`.
 - The `verify-hooks` feature gives it the same scripted dialogs and simulated recycle as the released app's tests.
