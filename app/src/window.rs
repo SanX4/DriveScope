@@ -588,8 +588,14 @@ impl Window {
         self.show();
         self.reveal_map();
         self.find_familiar();
-        // The scan's working memory is free by now; give it back to Windows.
-        Timer::single_shot(Duration::from_millis(1500), system::trim_memory);
+        // The scan's working memory is free by then; give it back to Windows. Not under a next scan, which would wait for
+        // it: its own end comes here again.
+        let w = self.clone();
+        Timer::single_shot(Duration::from_millis(1500), move || {
+            if w.view.borrow().busy != Busy::Scan {
+                system::trim_memory();
+            }
+        });
     }
 
     /// Looks for familiar space users in the finished scan.
