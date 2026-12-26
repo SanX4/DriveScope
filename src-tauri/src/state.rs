@@ -34,7 +34,8 @@ pub struct Inner {
     pub drives: Vec<Drive>,
     pub files: HashMap<String, FileRec>,
     pub folders: HashSet<String>,
-    pub app_folders: HashSet<String>,
+    /// The install folders Windows lists, per drive root: a drive that was looked at before may be on view again.
+    pub app_folders: HashMap<String, HashSet<String>>,
     pub detail_files: HashMap<String, FileRec>,
     pub detail_folders: HashSet<String>,
     pub snapshot: Option<Value>,
@@ -134,7 +135,8 @@ impl App {
         };
         let _ = cached;
         let on = apps::mark_missing(apps::on_drive(&all, root));
-        self.lock().app_folders = on.iter().filter_map(|a| a["path"].as_str().map(str::to_owned)).collect();
+        let folders = on.iter().filter_map(|a| a["path"].as_str().map(str::to_owned)).collect();
+        self.lock().app_folders.insert(root.to_owned(), folders);
         let is_driver = |a: &Value| a["isDriver"] == true;
         let unlocated = |driver: bool| all.iter().filter(|a| a["path"].as_str().unwrap_or("").is_empty() && is_driver(a) == driver).count();
         Ok(json!({"apps": on.iter().filter(|a| !is_driver(a)).collect::<Vec<_>>(), "drivers": on.iter().filter(|a| is_driver(a)).collect::<Vec<_>>(), "unlocated": unlocated(false), "unlocatedDrivers": unlocated(true)}))

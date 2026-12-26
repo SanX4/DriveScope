@@ -33,13 +33,15 @@ export global T {
     out property <color> dim: strong ? sys-text : #b5b8c4;
     out property <color> faint: strong ? sys-text : #9a9dac;
 
-    // Chosen, on, and the main button
-    out property <color> accent: strong ? sys-high : #8fa8ff;
-    out property <color> accent-over: strong ? sys-high : #a5b9ff;
-    out property <color> accent-soft: strong ? sys-back : #2f3654;
-    out property <color> accent-soft-over: strong ? sys-back : #3a4268;
-    out property <color> accent-text: strong ? sys-text : #dfe6ff;
-    out property <color> accent-ink: strong ? sys-on-high : #141a30;
+    // Chosen, on, and the main button: blue, violet, teal, sky or silver, as set in Settings
+    in property <int> tint;
+    out property <color> accent: strong ? sys-high : [#8fa8ff, #b79cff, #6fcfc0, #7cc4f5, #c3c8d6][tint];
+    out property <color> accent-over: strong ? sys-high : [#a5b9ff, #c7b1ff, #8adccf, #98d1f8, #d5d9e4][tint];
+    out property <color> accent-soft: strong ? sys-back : [#2f3654, #3b3256, #24433f, #26404f, #3a3d47][tint];
+    out property <color> accent-soft-over: strong ? sys-back : [#3a4268, #483d69, #2d534e, #304f61, #474b57][tint];
+    out property <color> accent-text: strong ? sys-text : [#dfe6ff, #ebe3ff, #d6f5ef, #dbf0ff, #f0f2f7][tint];
+    out property <color> accent-ink: strong ? sys-on-high : [#141a30, #1d1433, #0b2320, #0c2130, #1a1c22][tint];
+    out property <[color]> tints: [#8fa8ff, #b79cff, #6fcfc0, #7cc4f5, #c3c8d6];
 
     // Parts of controls
     out property <color> track: strong ? sys-dim : #363842;
@@ -92,6 +94,7 @@ export global T {
     in property <bool> still;
     out property <duration> quick: still ? 0ms : 150ms;
     out property <duration> glide: still ? 0ms : 220ms;
+    out property <duration> fold: still ? 0ms : 280ms;      // a card opening or closing
     out property <duration> slow: still ? 0ms : 520ms;
     out property <duration> map-reveal: 1100ms;
     out property <duration> map-open: 620ms;

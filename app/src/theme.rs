@@ -70,3 +70,19 @@ fn marks_stand_out() {
     let pairs = [("accent", "island"), ("accent", "track"), ("accent", "desk"), ("used", "island"), ("knob", "track"), ("accent-ink", "accent")];
     check(pairs.map(|(a, b)| (format!("{a} on {b}"), hex(a), hex(b))), 3.0);
 }
+
+#[test]
+fn every_accent_reads() {
+    let all = |n: &str| hexes(n);
+    let (accent, over, soft, soft_over, text, ink) = (all("accent"), all("accent-over"), all("accent-soft"), all("accent-soft-over"), all("accent-text"), all("accent-ink"));
+    assert!([&accent, &over, &soft, &soft_over, &text, &ink].iter().all(|l| l.len() == crate::prefs::TINTS) && all("tints").len() == crate::prefs::TINTS);
+    let mut words = Vec::new();
+    let mut marks = Vec::new();
+    for i in 0..accent.len() {
+        assert_eq!(accent[i], hexes("tints")[i]);
+        words.extend([(ink[i], accent[i]), (ink[i], over[i]), (text[i], soft[i]), (text[i], soft_over[i]), (text[i], hex("row-on")), (accent[i], hex("island"))].map(|(a, b)| (format!("accent {i}"), a, b)));
+        marks.extend(["track", "desk", "sheet"].map(|b| (format!("accent {i} on {b}"), accent[i], hex(b))));
+    }
+    check(words, 4.5);
+    check(marks, 3.0);
+}

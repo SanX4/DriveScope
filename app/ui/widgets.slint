@@ -5,6 +5,10 @@ export { T }
 // While a sheet is open, only what is on it takes the keyboard.
 export global Focusing { in-out property <bool> sheet; }
 
+// What the small explanation on top is about: 0 nothing, 1 where the space went, 2 file types, 3 since the last scan,
+// 4 earlier scans, 5 the list on view, 6 the map, 7 the explained findings.
+export global Info { in-out property <int> topic; }
+
 export component Icon inherits Image {
     in property <color> colour: T.dim;
     width: 18px; height: 18px; colorize: colour; accessible-role: none;
@@ -107,6 +111,14 @@ export component IconButton inherits Rectangle {
     Ring { on: keys.has-focus; r: root.height / 2; out: 1px; }
 }
 
+// A small "i": the words behind it open in a panel of their own instead of standing on the page.
+export component InfoButton inherits IconButton {
+    in property <int> topic;
+    in property <string> about;
+    icon: @image-url("icons/info.svg"); spoken: "More about " + about;
+    clicked => { Info.topic = root.topic; }
+}
+
 // Two to four choices side by side; the thumb slides to the one that is on.
 export component Segments inherits Rectangle {
     in property <[string]> options;
@@ -115,6 +127,7 @@ export component Segments inherits Rectangle {
     in property <int> index;
     in property <bool> enabled: true;
     in property <length> each: 78px;
+    in property <bool> on-sheet;
     callback picked(int);
     height: T.control; width: options.length * each + 6px; border-radius: self.height / 2; background: T.well; border-width: T.edge; border-color: T.line;
     accessible-role: radio-group; accessible-label: label;
@@ -129,7 +142,7 @@ export component Segments inherits Rectangle {
         accessible-action-default => { if root.enabled { root.picked(i); } }
         Text { opacity: root.enabled ? 1 : 0.42; text: o; color: i == root.index ? T.text : over.has-hover ? T.dim : T.faint; font-size: T.body; font-weight: T.medium; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
         keys := FocusScope {
-            enabled: root.enabled && !Focusing.sheet;
+            enabled: root.enabled && root.on-sheet == Focusing.sheet;
             key-pressed(e) => {
                 if e.text == Key.Return || e.text == " " { root.picked(i); return accept; }
                 return reject;
@@ -223,29 +236,49 @@ export component Check {
     Rectangle { x: 4px; y: 4px; width: 24px; height: 24px; border-radius: T.r-check + 3px; border-width: keys.has-focus ? 2px : 0px; border-color: T.accent; }
 }
 
-// A setting that is on or off, on a sheet: words on the left, the switch on the right.
+// One line of a settings card: what it is on the left, its control on the right.
+export component Setting inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> about;
+    spacing: 20px; horizontal-stretch: 1;
+    VerticalLayout {
+        alignment: center; spacing: 3px; horizontal-stretch: 1;
+        Text { text: root.text; color: T.text; font-size: T.strong-line; font-weight: T.medium; wrap: word-wrap; }
+        if root.about != "": Note { text: root.about; }
+    }
+    VerticalLayout { alignment: center; horizontal-stretch: 0; @children }
+}
+// A setting that is on or off.
 export component Toggle inherits Rectangle {
     in property <bool> checked;
     in property <string> text;
+    in property <string> about;
     callback toggled(bool);
-    height: T.control; horizontal-stretch: 1;
+    horizontal-stretch: 1;
     accessible-role: switch; accessible-label: text; accessible-checkable: true; accessible-checked: checked;
     accessible-action-default => { root.toggled(!root.checked); }
-    Heading { x: 0; width: root.width - 56px; height: 100%; text: root.text; overflow: elide; vertical-alignment: center; accessible-role: none; }
-    Rectangle {
-        x: root.width - self.width; width: 40px; height: 24px; border-radius: 12px; background: root.checked ? T.accent : T.track; border-width: T.edge; border-color: T.line;
-        animate background { duration: T.quick; easing: ease-out; }
+    Setting {
+        text: root.text; about: root.about;
         Rectangle {
-            x: root.checked ? 19px : 3px; y: 3px; width: 18px; height: 18px; border-radius: 9px; background: root.checked ? T.accent-ink : T.knob;
-            animate x { duration: T.glide; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+            width: 40px; height: 24px; border-radius: 12px; background: root.checked ? T.accent : T.track; border-width: T.edge; border-color: T.line;
+            animate background { duration: T.quick; easing: ease-out; }
+            Rectangle {
+                x: root.checked ? 19px : 3px; y: 3px; width: 18px; height: 18px; border-radius: 9px; background: root.checked ? T.accent-ink : T.knob;
+                animate x { duration: T.glide; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+            }
+            Ring { on: keys.has-focus; r: 12px; }
         }
-        Ring { on: keys.has-focus; r: 12px; }
     }
     keys := FocusScope {
         enabled: Focusing.sheet;
         key-pressed(e) => { if e.text == " " || e.text == Key.Return { root.toggled(!root.checked); return accept; } return reject; }
     }
     TouchArea { mouse-cursor: pointer; clicked => { root.toggled(!root.checked); } }
+}
+// The settings that belong together.
+export component Card inherits Rectangle {
+    background: T.island; border-radius: T.r-card; border-width: T.edge; border-color: T.line;
+    VerticalLayout { padding: 18px; spacing: 20px; @children }
 }
 
 export component Search inherits Rectangle {

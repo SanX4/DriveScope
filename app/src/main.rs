@@ -12,6 +12,7 @@ mod lists;
 mod map;
 mod morph;
 mod panels;
+mod prefs;
 mod rows;
 mod sunburst;
 mod system;
@@ -113,6 +114,15 @@ fn wire(ui: &Main, w: &Rc<Window>) {
     on!(ui, on_open_bin, |_a| shell::explorer_open("shell:RecycleBinFolder"));
     on!(ui, on_show_log, |a| if let Err(e) = actions::show_cleanup_log(&a.app) { a.notice(e) });
 
+    let s = ui.global::<Settings>();
+    on!(s, on_set_auto, |a, on| a.prefer(|p| p.auto = on));
+    on!(s, on_set_last, |a, on| a.prefer(|p| p.last = on));
+    on!(s, on_set_after, |a, i| a.prefer(|p| p.after = i as usize));
+    on!(s, on_set_calm, |a, on| { a.prefer(|p| p.calm = on); a.look(); });
+    on!(s, on_set_tint, |a, i| { a.prefer(|p| p.tint = i as usize); a.look(); a.show(); });
+    on!(s, on_defaults, |a| a.default_prefs());
+    on!(s, on_open_data, |a| if let Err(e) = system::open_folder(&a.app.data_dir) { a.notice(e) });
+
     let l = ui.global::<Listing>();
     on!(l, on_searched, |a, t| a.search(t.into()));
     on!(l, on_set_kind, |a, i| a.set_kind(i as usize));
@@ -152,6 +162,7 @@ fn dress(w: &Rc<Window>) -> bool {
         window::tell(|w| w.look());
     });
     w.look();
+    w.apply_zoom();
     true
 }
 

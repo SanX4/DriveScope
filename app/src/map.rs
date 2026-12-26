@@ -410,6 +410,15 @@ impl Window {
             self.idle_gauge();
         }
     }
+    /// The map of a drive chosen again, or its gauge when it has none.
+    pub fn return_map(self: &Rc<Self>) {
+        if self.view.borrow().tree.is_some() {
+            self.hush();
+            self.unfold(None, self.time(|t| t.get_map_style()));
+        } else {
+            self.idle_gauge();
+        }
+    }
     fn unfold(self: &Rc<Self>, gauge: Option<f64>, ms: i64) {
         let motion = {
             let v = self.view.borrow();
@@ -451,7 +460,9 @@ impl Window {
             v.focus = if v.keyboard { focus_on(&arcs, was) } else { None };
             (v.arcs, v.rects, v.lit) = (arcs, rects, None);
             v.glow.clear();
-            (v.node, v.page) = (Some(folder), 0);
+            // The Folders tab follows the map, so a folder it had read in full is let go.
+            (v.node, v.page, v.detail) = (Some(folder), 0, None);
+            v.trail.clear();
             v.selected.clear();
             motion
         };

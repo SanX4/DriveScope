@@ -61,6 +61,12 @@ impl Window {
         let account = v.done().zip(v.drive()).and_then(|(s, d)| facts::reconcile(&d.root, d.total, d.free, s, v.bin).map(|a| (s, a)));
         let (mut rows, mut reasons, mut note) = (vec![], vec![], String::new());
         if let Some((s, a)) = &account {
+            f.set_told(format!("{}% of the used space is accounted for", (a.share * 100.0).round()).into());
+            f.set_told_share(a.share as f32);
+            f.set_found(format::size(a.scanned).into());
+            f.set_unknown_label(if a.gap >= 0 { "Not explained by the scan" } else { "More than Windows reports" }.into());
+            f.set_unknown(format::size(a.gap.unsigned_abs()).into());
+            f.set_in_bin(a.bin.map_or(SharedString::new(), |b| format::size(b.bytes).into()));
             rows.push(fact("Used on the drive (Windows)", format::size(a.used), false));
             rows.push(fact("Files found by this scan", format::size(a.scanned), false));
             if let Some(n) = s.allocated {
@@ -72,8 +78,7 @@ impl Window {
             }
             reasons = facts::reasons(s, a.bin.is_some());
             note = format!(
-                "The scan accounts for {}% of used space. The rest is usually system data (restore points, the page and hibernation files, Windows update files), files this account cannot read{}.",
-                (a.share * 100.0).round(),
+                "What is not explained is usually system data (restore points, the page and hibernation files, Windows update files), files this account cannot read{}.",
                 if s.allocated.is_none() { ", and the difference between file length and space allocated on disk" } else { ", and space rounded up to whole allocation units" }
             );
         }
@@ -91,6 +96,21 @@ impl Window {
         self.history(&v, &f);
     }
 
+    /// The line about this drive's history in the settings, which are open over any page.
+    pub fn kept(&self) {
+        let ui = self.ui();
+        let (f, v) = (ui.global::<FactsOfScan>(), self.view.borrow());
+        let n = v.history.as_ref().map(|h| h.entries.len());
+        f.set_kept(match n {
+            _ if v.clearing => "Click again to remove these summaries from this PC. This cannot be undone.".into(),
+            Some(0) => "None.".into(),
+            Some(n) => format!("{} on record.", plural(n as u64, "scan")),
+            // They are read when a scan ends.
+            None => "Removes the summaries of this drive's earlier scans.".into(),
+        }.into());
+        f.set_clear(if v.clearing { "Click again to clear" } else { "Clear history" }.into());
+        f.set_can_clear(v.drive().is_some() && n != Some(0));
+    }
     /// "Since the last scan" and the earlier scans.
     fn history(&self, v: &crate::window::View, f: &FactsOfScan) {
         let Some(h) = v.history.as_ref().filter(|h| h.current.is_some() || !h.entries.is_empty()) else {
@@ -122,7 +142,6 @@ impl Window {
                     if let Some((n, free)) = c.free.zip(now.free) {
                         details.push(fact("Free space on the drive", format!("{} · now {}", signed(n), format::size(free)), false));
                     }
-                    out.details = true;
                     out.fine = format!("Compared with the {} of {}. Folder changes cover the 200 largest folders of each scan, and nested folders overlap. ≥ and ≤ mark a limit: that folder is among the largest in only one of the two scans, so it changed by at least that much. Names in italics were not fully read.", b.kind(), when::full(b.at)).into();
                     if c.growing.is_empty() && c.shrinking.is_empty() {
                         notes.push("No folder among the largest changed in size.".to_owned());
@@ -169,13 +188,7 @@ impl Window {
                 about: format!("{} · {} · {} scanned{}", e.kind(), when::full(e.at), format::size(e.bytes), free.map_or(String::new(), |(t, f)| format!(" · {} free of {}", format::size(f), format::size(t)))).into(),
             }
         }).collect();
-        out.past_note = if v.clearing {
-            "Click again to remove these summaries from this PC. This cannot be undone.".into()
-        } else {
-            format!("{} kept on this PC with folder names, up to 20.{}", plural(h.entries.len() as u64, "scan"), if h.enabled { "" } else { " New scans are not being remembered (see Options)." }).into()
-        };
-        out.clear = if v.clearing { "Click again to clear" } else { "Clear history" }.into();
-        out.can_clear = !h.entries.is_empty();
+        out.past_note = format!("{} of this drive kept on this PC with folder names, up to 20, and never uploaded. The bar shows how full the drive was.{}", plural(h.entries.len() as u64, "scan"), if h.enabled { "" } else { " New scans are not being remembered (see Settings)." }).into();
         sync(&self.models.grew, grew);
         sync(&self.models.shrank, shrank);
         sync(&self.models.details, details);
@@ -210,9 +223,9 @@ impl Window {
             let w = self.clone();
             self.clear_timer.start(TimerMode::SingleShot, Duration::from_secs(5), move || {
                 w.view.borrow_mut().clearing = false;
-                w.overview();
+                w.kept();
             });
-            return self.overview();
+            return self.kept();
         }
         self.clear_timer.stop();
         self.view.borrow_mut().clearing = false;
@@ -227,6 +240,7 @@ impl Window {
                 }
                 Err(e) => w.notice(format!("Could not clear scan history: {e}")),
             }
+            w.kept();
             w.overview();
         });
     }
@@ -243,7 +257,7 @@ impl Window {
         let found = v.findings.as_deref().unwrap_or(&[]);
         g.set_note(if !found.is_empty() {
             let total = found.iter().map(|f| f.total).sum();
-            format!("Found {} using {}. Click one to see how to free space.{fuller}", plural(found.len() as u64, "thing"), format::size(total))
+            format!("Found {} using {}.{fuller}", plural(found.len() as u64, "familiar thing"), format::size(total))
         } else if v.busy == crate::window::Busy::Scan {
             "Results appear when the scan finishes.".into()
         } else if v.done().is_none() {
@@ -264,8 +278,8 @@ impl Window {
                 (ModelRc::new(VecModel::from(steps)), ModelRc::new(VecModel::from(places)))
             }, |l| (l.steps, l.places));
             FindingLine {
-                title, size, badge: s.badge.as_str().into(), advice: s.advice.as_str().into(), open: v.open.contains(&f.signature), what: s.what.as_str().into(), hint: s.hint.as_str().into(), steps, count: f.count as i32,
-                places_title: format!("Show {} places", format::count(f.count as u64)).into(), places_open: v.open_places.contains(&f.signature), places,
+                title, size, about: format!("{} · {}", s.group, plural(f.count as u64, "place")).into(), badge: s.badge.as_str().into(), advice: s.advice.as_str().into(), open: v.open.contains(&f.signature), what: s.what.as_str().into(), hint: s.hint.as_str().into(), steps, count: f.count as i32,
+                places_title: format!("{} places", format::count(f.count as u64)).into(), places_open: v.open_places.contains(&f.signature), places,
                 more: if f.count > f.places.len() { format!("Plus {} smaller places.", format::count((f.count - f.places.len()) as u64)).into() } else { SharedString::new() },
             }
         }).collect());
@@ -293,7 +307,7 @@ impl Window {
         };
         self.explained();
         let w = self.clone();
-        Timer::single_shot(Duration::from_millis(40), move || w.ui().global::<Findings>().set_top(-(above as f32 * 56.0)));
+        Timer::single_shot(Duration::from_millis(40), move || w.ui().global::<Findings>().set_top(-(above as f32 * 72.0)));
     }
     /// Copies a command of the catalogue; nothing else can be copied from here.
     pub fn copy_step(self: &Rc<Self>, i: i32, step: i32) {

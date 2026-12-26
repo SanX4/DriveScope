@@ -9,6 +9,9 @@ unchanged.
 
 ### Fixed
 
+- Choosing another drive threw away the results of the one just scanned. Each drive now keeps its results until
+  DriveScope closes, with a check mark in the drive list, and shows them again at once.
+- A folder read in full was lost by a look at another tab. It now waits there; **Folders** once more leaves it.
 - A full scan of a Windows drive could take minutes and use up gigabytes of Windows' own memory until the next restart,
   when the drive holds a Windows container image. Windows keeps a file open for every folder looked at in the image's
   copy of `WinSxS`. A scan no longer goes in there, and the result says that it was left out. Compared with an earlier
@@ -26,6 +29,13 @@ unchanged.
 
 ### Changed
 
+- **Options** is now **Settings** (Ctrl+comma), wider and in three pages. New: scan when DriveScope opens, open with the
+  drive used last, the page to show when a scan ends, an accent colour, the size of everything, less movement, restore
+  defaults, and buttons for the data folder and the cleanup log. The scan mode is remembered.
+- Explanations no longer stand on the page. A small "i" next to a heading, a list or the map opens them in a panel.
+- **Overview** has two columns: what is on the drive now, and what changed. A bar shows how much of the used space the
+  scan accounts for.
+- **Explained** shows each finding as a card with its kind and advice, which opens and closes smoothly.
 - Scans of a local NTFS drive open folders by their file ID, which Windows can do side by side. What is read, and the
   checks against links, are the same.
 - Capacity and privacy are each said once, so the figures start higher on the page. Free space is the largest figure.
