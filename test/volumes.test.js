@@ -15,7 +15,7 @@ const os = require('node:os');
 const {spawnSync} = require('node:child_process');
 const {scan} = require('./helpers/reference/scanner');
 const {scanNative} = require('./helpers/reference/native-engine');
-const nativePath = path.resolve(__dirname, '../native/drivescope-scan/target/release/drivescope-scan.exe');
+const nativePath = path.resolve(__dirname, '../target/release/drivescope-scan.exe');
 const skip = process.platform !== 'win32' ? 'Windows only'
   : !fsSync.existsSync(nativePath) ? 'native helper not built'
   : process.env.DRIVESCOPE_TEST_ISO !== '1' ? 'set DRIVESCOPE_TEST_ISO=1 to run (mounts a virtual drive)'

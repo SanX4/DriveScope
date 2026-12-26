@@ -2,18 +2,30 @@
 
 | Component | Used for | License |
 |---|---|---|
-| [Tauri](https://tauri.app), with wry and tao | The desktop window and its bridge to Rust | MIT OR Apache-2.0 |
-| [tauri-plugin-dialog, tauri-plugin-single-instance](https://github.com/tauri-apps/plugins-workspace) | File dialogs; one running copy | MIT OR Apache-2.0 |
+| [Slint](https://slint.dev) | The window | Slint Royalty-free Desktop, Mobile, and Web Applications License 2.0 |
+| [AccessKit](https://github.com/AccessKit/accesskit) | Screen readers | MIT OR Apache-2.0 |
+| [tiny-skia](https://github.com/linebender/tiny-skia) | Drawing the map | BSD-3-Clause |
+| [Parley](https://github.com/linebender/parley) | Laying out text, in `vendor/parley_engine` | Apache-2.0 OR MIT |
 | [trash](https://github.com/Byron/trash-rs) | Moving files to the Recycle Bin | MIT |
+| [rfd](https://github.com/PolyMeilex/rfd) | File dialogs | MIT |
 | [windows-sys](https://github.com/microsoft/windows-rs) | Windows calls | MIT OR Apache-2.0 |
-| [serde_json, serde](https://serde.rs) | Messages and stored files | MIT OR Apache-2.0 |
+| [serde_json](https://github.com/serde-rs/json) | Stored files | MIT OR Apache-2.0 |
 | [regex-lite](https://github.com/rust-lang/regex) | Telling drivers from applications | MIT OR Apache-2.0 |
-| [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) | Drawing the window; part of Windows, not distributed | Microsoft |
-| [NSIS](https://nsis.sourceforge.io), through Tauri's bundler | The installer | zlib |
+| [Inter](https://github.com/rsms/inter) | The typeface, in the program and the logo | OFL-1.1 |
+| [NSIS](https://nsis.sourceforge.io), through [Tauri's](https://tauri.app) bundler | The setup program | zlib |
 
-Every crate linked into the program, with its licence text, is listed in [`THIRD-PARTY-LICENSES.txt`](THIRD-PARTY-LICENSES.txt). A few crates that Tauri depends on (`cssparser`, `selectors`, `dtoa-short`, `option-ext`) are under MPL-2.0; they are used unmodified, and their source is at the addresses listed there.
+What was changed in the Parley code is recorded in
+[`vendor/parley_engine/CHANGES.md`](vendor/parley_engine/CHANGES.md). Every crate and font built into
+the program is listed with its licence in [`THIRD-PARTY-LICENSES.txt`](THIRD-PARTY-LICENSES.txt).
 
-The native window in `app/` uses [Slint](https://slint.dev) under the Slint Royalty-free Desktop, Mobile, and Web Applications License 2.0, which asks for the badge shown under About DriveScope; [AccessKit](https://github.com/AccessKit/accesskit) (MIT OR Apache-2.0) for screen readers; [tiny-skia](https://github.com/linebender/tiny-skia) (BSD-3-Clause) for the map; and [rfd](https://github.com/PolyMeilex/rfd) (MIT) for the file dialogs. Its text is set in [Inter](https://rsms.me/inter/) (SIL Open Font License 1.1), carried in `app/ui/fonts` with the characters it needs. Its crates and their licence texts are in [`app/THIRD-PARTY-LICENSES.txt`](app/THIRD-PARTY-LICENSES.txt). `app/vendor/parley_engine` is a copy with one change, described in its [`CHANGES.md`](app/vendor/parley_engine/CHANGES.md).
+## The WebView2 edition
+
+Version 1.7.0 is built from `crates/drivescope-tauri`. It uses [Tauri](https://tauri.app) and its
+[dialog and single-instance plugins](https://github.com/tauri-apps/plugins-workspace) (MIT OR
+Apache-2.0), and Microsoft Edge WebView2, a part of Windows that is not distributed with it. A few
+crates that Tauri depends on (`cssparser`, `selectors`, `dtoa-short`, `option-ext`) are under
+MPL-2.0; they are used unmodified, and their source is at the addresses in that edition's own
+[`THIRD-PARTY-LICENSES.txt`](crates/drivescope-tauri/THIRD-PARTY-LICENSES.txt).
 
 The DriveScope icon and logo in `brand/` were made for this project.
 

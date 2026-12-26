@@ -1,8 +1,8 @@
 'use strict';
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {layout, tiles, MAX_TILES} = require('../ui/treemap');
-const {expand} = require('../ui/folder-tree');
+const {layout, tiles, MAX_TILES} = require('../crates/drivescope-tauri/ui/treemap');
+const {expand} = require('../crates/drivescope-tauri/ui/folder-tree');
 
 // A small deterministic generator, so a failure can be reproduced.
 function random(seed) {let s = seed >>> 0; return () => {s = (s * 1664525 + 1013904223) >>> 0; return s / 2 ** 32;};}
