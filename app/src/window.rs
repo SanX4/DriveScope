@@ -95,6 +95,11 @@ pub struct View {
     pub arcs: Vec<crate::sunburst::Arc>,
     pub rects: Vec<Rect>,
     pub lit: Option<usize>,
+    /// How far each arc is lit, on its way to what `lit` asks, and when that was last moved on.
+    pub glow: Vec<crate::morph::Glow>,
+    pub lit_at: Option<std::time::Instant>,
+    /// The map's room changed while it moved, so it is laid out again when it stops.
+    pub stale: bool,
     pub focus: Option<usize>,
     pub keyboard: bool,
     pub gauge: f64,
@@ -108,7 +113,7 @@ impl Default for View {
             detail: None, trail: vec![], selected: HashSet::new(), page: 0, on_page: vec![], query: String::new(), kind: 0, age: 0,
             least: [0, 0, 3, 1, 0, 0, 0], sort: [0; 7],
             bin: None, history: None, all_changes: false, all_past: false, clearing: false, findings: None, tags: HashMap::new(), open: HashSet::new(), open_places: HashSet::new(),
-            sunburst: true, rings: 3, arcs: vec![], rects: vec![], lit: None, focus: None, keyboard: false, gauge: 0.0, anim: None,
+            sunburst: true, rings: 3, arcs: vec![], rects: vec![], lit: None, glow: vec![], lit_at: None, stale: false, focus: None, keyboard: false, gauge: 0.0, anim: None,
         }
     }
 }
