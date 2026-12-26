@@ -178,6 +178,13 @@ mod tests {
         }
     }
     #[test]
+    fn the_container_copy_is_named_and_not_counted_as_an_exclusion() {
+        let with = |excluded: u64| reasons(&Stats { excluded, containers: 1, ..Stats::default() }, false);
+        assert_eq!(with(1), ["Windows' container copy of WinSxS was left out: reading it uses up memory until a restart"]);
+        assert_eq!(with(3)[0], "2 excluded items");
+        assert_eq!(with(3).len(), 2);
+    }
+    #[test]
     fn file_types_match_the_javascript() {
         for c in ui()["types"].as_array().unwrap() {
             let s = Stats::read(c);

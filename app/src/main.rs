@@ -10,6 +10,7 @@ mod history;
 mod keep;
 mod lists;
 mod map;
+mod morph;
 mod panels;
 mod rows;
 mod sunburst;
@@ -85,6 +86,7 @@ fn wire(ui: &Main, w: &Rc<Window>) {
     on!(ui, on_dismiss, |a| a.notice(""));
     on!(ui, on_say, |a, t| a.ui().set_hint(t));
     on!(ui, on_zoom, |a, way| a.step_zoom(way));
+    on!(ui, on_chart_frame, |a, _tick| a.frame());
     on!(ui, on_chart_resized, |a| a.resized());
     on!(ui, on_chart_hover, |a, x, y| a.light(a.at(x, y).ok()));
     on!(ui, on_chart_leave, |a| a.light(None));

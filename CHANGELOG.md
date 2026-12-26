@@ -4,11 +4,15 @@ User-facing notes. Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-A pass over the whole interface: bugs, layout, colour and wording. The scan, the figures and the Recycle Bin rules are
+A pass over the whole interface: bugs, layout, colour and wording, and a faster scan. The Recycle Bin rules are
 unchanged.
 
 ### Fixed
 
+- A full scan of a Windows drive could take minutes and use up gigabytes of Windows' own memory until the next restart,
+  when the drive holds a Windows container image. Windows keeps a file open for every folder looked at in the image's
+  copy of `WinSxS`. A scan no longer goes in there, and the result says that it was left out. Compared with an earlier
+  scan, `ProgramData` can therefore look smaller by that folder's size.
 - While a scan ran, the list said "No scan results". It now says it is scanning.
 - The progress bar stops while a scan is paused, and a failed scan no longer shows the previous scan's time.
 - After a cleanup inside a folder, the remaining files are no longer labelled "Partial contents".
@@ -22,6 +26,8 @@ unchanged.
 
 ### Changed
 
+- Scans of a local NTFS drive open folders by their file ID, which Windows can do side by side. What is read, and the
+  checks against links, are the same.
 - Capacity and privacy are each said once, so the figures start higher on the page. Free space is the largest figure.
 - The bar that stays on screen while you scroll holds only the tabs and filters, and is much shorter.
 - The result of a cleanup appears directly under the list, and the bar under the list appears only where it has an

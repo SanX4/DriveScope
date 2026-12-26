@@ -96,6 +96,11 @@ pub struct View {
     pub arcs: Vec<crate::sunburst::Arc>,
     pub rects: Vec<Rect>,
     pub lit: Option<usize>,
+    /// How far each arc is lit, on its way to what `lit` asks, and when that was last moved on.
+    pub glow: Vec<crate::morph::Glow>,
+    pub lit_at: Option<std::time::Instant>,
+    /// The map's room changed while it moved, so it is laid out again when it stops.
+    pub stale: bool,
     pub focus: Option<usize>,
     pub keyboard: bool,
     pub gauge: f64,
@@ -109,7 +114,7 @@ impl Default for View {
             detail: None, trail: vec![], selected: HashSet::new(), page: 0, on_page: vec![], query: String::new(), kind: 0, age: 0,
             least: [0, 0, 3, 1, 0, 0, 0], sort: [0; 7],
             bin: None, history: None, all_changes: false, all_past: false, clearing: false, findings: None, tags: HashMap::new(), open: HashSet::new(), open_places: HashSet::new(),
-            sunburst: true, rings: 3, arcs: vec![], rects: vec![], lit: None, focus: None, keyboard: false, gauge: 0.0, anim: None,
+            sunburst: true, rings: 3, arcs: vec![], rects: vec![], lit: None, glow: vec![], lit_at: None, stale: false, focus: None, keyboard: false, gauge: 0.0, anim: None,
         }
     }
 }
@@ -203,12 +208,12 @@ pub struct Window {
     /// Runs the map's animation.
     pub timer: Timer,
     pub clear_timer: Timer,
-    /// The picture a moving map showed before the current one, to draw the next into.
-    pub spare: Cell<Option<crate::map::Picture>>,
+    /// The picture a moving map shows and the one before it, to draw the next into.
+    pub frames: Cell<(Option<crate::map::Picture>, Option<crate::map::Picture>)>,
     /// The kind of map and its rings, for the next run.
     pub look_file: Kept,
-    /// The size the map was last laid out for.
-    pub drawn: Cell<(f32, f32)>,
+    /// The size and scale the map was last laid out for.
+    pub drawn: Cell<(f32, f32, f32)>,
     pub still: Cell<bool>,
     pub palette: RefCell<crate::chart::Palette>,
     pub zoom: Cell<f32>,
@@ -285,7 +290,7 @@ impl Window {
         let look_file = Kept::new(app.data_dir.join("view-settings.json"));
         let w = Rc::new(Window {
             ui: ui.as_weak(), view: RefCell::default(), models: Models::default(), app, timer: Timer::default(), clear_timer: Timer::default(),
-            look_file, spare: Cell::default(), drawn: Cell::default(), still: Cell::new(!system::animations_on()), palette: RefCell::default(), zoom: Cell::new(1.0),
+            look_file, frames: Cell::default(), drawn: Cell::default(), still: Cell::new(!system::animations_on()), palette: RefCell::default(), zoom: Cell::new(1.0),
         });
         w.models.show(ui);
         WINDOW.with(|a| *a.borrow_mut() = Some(w.clone()));
@@ -575,6 +580,9 @@ impl Window {
         let mut line = format!("{} · {} · {} could not be read · {} skipped", if stats.cancelled { "Stopped · partial results" } else { "Scan complete" }, plural(stats.files, "file"), plural(stats.skipped, "item"), plural(stats.links, "link"));
         if stats.hardlinks > 0 {
             line += &format!(" · {} counted once", plural(stats.hardlinks, "hardlink name"));
+        }
+        if stats.containers > 0 {
+            line += " · Windows' container copy left out";
         }
         ui.set_status(line.into());
         self.show();

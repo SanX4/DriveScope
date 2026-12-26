@@ -182,6 +182,13 @@ pub fn copy_text(hwnd: HWND, text: &str) -> Result<(), String> {
 }
 /// Gives memory the program no longer uses back to Windows.
 pub fn trim_memory() {
-    use windows_sys::Win32::System::Memory::{GetProcessHeap, HeapCompact};
-    unsafe { HeapCompact(GetProcessHeap(), 0) };
+    use windows_sys::Win32::System::Memory::{GetProcessHeap, HeapCompact, HeapSetInformation};
+    // HeapOptimizeResources: the heap also lets go of what it keeps ready for small allocations. A scan leaves tens of
+    // megabytes of that behind. The two numbers are the structure's version and flags.
+    const OPTIMIZE: i32 = 3;
+    let how = [1u32, 0];
+    unsafe {
+        HeapSetInformation(std::ptr::null_mut(), OPTIMIZE, how.as_ptr().cast(), 8);
+        HeapCompact(GetProcessHeap(), 0);
+    }
 }

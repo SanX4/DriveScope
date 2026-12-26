@@ -1,6 +1,7 @@
 //! The map: the sunburst, the treemap and the drive gauge behind them, with their animation, pointer and keys.
-use crate::chart::{self, Frame, Lens};
+use crate::chart::{self, Frame};
 use crate::format::{self, plural};
+use crate::morph::{self, Morph, Shape, Span, Way};
 use crate::rows::Row;
 use crate::sunburst::{self, Arc, Move, Radii};
 use crate::tree::{BigFile, Kind, Tree};
@@ -13,24 +14,33 @@ use std::time::{Duration, Instant};
 
 /// The narrowest arc worth clicking, measured along the middle of its ring.
 const MIN_ARC_PX: f64 = 9.0;
-/// Milliseconds between two pictures of a moving map.
-const FRAME: u64 = 8;
+/// Milliseconds between two looks at whether a movement is over. The pictures themselves are made once per frame shown.
+const LOOK: u64 = 15;
+/// The part of a movement after which the names come back: all but settled.
+const NEAR: f64 = 0.62;
 pub type Picture = SharedPixelBuffer<slint::Rgba8Pixel>;
 
 pub enum Motion {
     /// The gauge moving to another value.
     Gauge { from: f64, to: f64 },
-    Reveal,
-    /// `old` gives way to the current arcs. `span` is where one sits inside the other (start, end, ring); `into` says
-    /// the new folder was an arc of the old map, otherwise the old folder is an arc of the new one.
-    Open { old: Vec<Arc>, span: Option<(f64, f64, f64)>, into: bool },
-    /// The same for the treemap: `tile` is where one map sits inside the other.
+    /// The sunburst going from one state to another, over the drive's gauge when that was there before.
+    Sunburst { morph: Morph, gauge: Option<f64> },
+    /// The treemap fading in.
+    Tiles,
+    /// `tile` is where one treemap sits inside the other; `into` says the new folder was a tile of the old map,
+    /// otherwise the old folder is a tile of the new one.
     Zoom { old: Vec<Arc>, rects: Vec<Rect>, tile: Option<Rect>, into: bool },
 }
 pub struct Anim {
     motion: Motion,
     started: Instant,
     length: Duration,
+}
+impl Anim {
+    /// The part of the time that has passed.
+    fn part(&self) -> f64 {
+        (self.started.elapsed().as_secs_f64() / self.length.as_secs_f64()).min(1.0)
+    }
 }
 
 /// The scan's largest files that sit directly in `folder`. Online-only files take no space on this PC.
@@ -69,80 +79,163 @@ impl Window {
     }
 
     // ---------- drawing ----------
+    /// Shows the map as it is now. While it moves, the window asks for a picture itself, once per frame.
     pub fn draw(&self) {
+        let ui = self.ui();
+        if ui.get_moving() {
+            return;
+        }
+        if let Some(picture) = self.picture(None) {
+            ui.set_chart(Image::from_rgba8_premultiplied(picture));
+        }
+    }
+    /// The next picture of a moving map.
+    pub fn frame(&self) -> Image {
+        {
+            let mut v = self.view.borrow_mut();
+            let dt = v.lit_at.replace(Instant::now()).map_or(0.0, |t| t.elapsed().as_secs_f64());
+            self.shine(&mut v, dt);
+        }
+        // Two pictures take turns: making a new one costs as much as drawing it. The window still shows the last one, so
+        // the one before that is free.
+        let (last, free) = self.frames.take();
+        let next = self.picture(free);
+        self.frames.set((next.clone(), last));
+        next.map(Image::from_rgba8_premultiplied).unwrap_or_default()
+    }
+    /// Moves the light on the arcs on by `dt` seconds; whether it still has a way to go.
+    fn shine(&self, v: &mut View, dt: f64) -> bool {
+        let want = chart::lights(&v.arcs, v.lit);
+        let time = if self.still.get() { 0.0 } else { self.time(|t| t.get_map_light()) as f64 / 1000.0 };
+        morph::glow(&mut v.glow, &want, dt, time)
+    }
+    /// The map as it is now, drawn into `old` if that has the right size.
+    fn picture(&self, old: Option<Picture>) -> Option<Picture> {
         let ui = self.ui();
         let (w, h, r) = self.radii();
         let v = self.view.borrow();
         if v.tab != MAP {
-            self.spare.take();
-            return;
+            return None;
         }
         let scale = ui.window().scale_factor() as f64;
-        let (pw, ph) = ((w * scale).round() as u32, (h * scale).round() as u32);
-        // Drawn straight into the picture that is shown, so no frame copies its pixels. A moving map takes turns between
-        // two pictures: making a new one costs as much as drawing it.
-        let spare = self.spare.take().filter(|p| (p.width(), p.height()) == (pw, ph));
-        let mut picture = spare.unwrap_or_else(|| Picture::new(pw, ph));
-        let Some(mut pm) = tiny_skia::PixmapMut::from_bytes(picture.make_mut_bytes(), pw, ph) else { return };
-        pm.data_mut().fill(0);
+        // A round chart needs no more than its square, in whole pixels.
+        let side = (w.min(h) * scale + 0.01).floor();
+        let (pw, ph) = if v.sunburst || v.tree.is_none() { (side as u32, side as u32) } else { ((w * scale).round() as u32, (h * scale).round() as u32) };
+        // Drawn straight into the picture that is shown, so no frame copies its pixels.
+        let old = old.filter(|p| (p.width(), p.height()) == (pw, ph));
+        let used = old.is_some();
+        let mut picture = old.unwrap_or_else(|| Picture::new(pw, ph));
+        let mut pm = tiny_skia::PixmapMut::from_bytes(picture.make_mut_bytes(), pw, ph)?;
+        if used {
+            pm.data_mut().fill(0);
+        }
         let palette = self.palette.borrow();
-        let frame = Frame { cx: pw as f64 / 2.0, cy: ph as f64 / 2.0, r: Radii { outer: r.outer * scale, centre: r.centre * scale, width: r.width * scale, ..r }, scale, palette: &palette };
-        let t = v.anim.as_ref().map_or(1.0, |a| (a.started.elapsed().as_secs_f64() / a.length.as_secs_f64()).min(1.0));
-        let t = 1.0 - (1.0 - t).powi(3);
+        let mut frame = Frame { cx: pw as f64 / 2.0, cy: ph as f64 / 2.0, r: Radii { outer: r.outer * scale, centre: r.centre * scale, width: r.width * scale, ..r }, scale, palette: &palette };
+        let part = v.anim.as_ref().map_or(1.0, Anim::part);
         let focus = v.focus.filter(|_| v.keyboard);
         let all = Rect { x: 0.0, y: 0.0, w, h };
         match v.anim.as_ref().map(|a| &a.motion) {
-            Some(Motion::Gauge { from, to }) => chart::gauge(&mut pm, &frame, from + (to - from) * t),
-            _ if v.tree.is_none() => chart::gauge(&mut pm, &frame, v.gauge),
-            Some(Motion::Reveal) if v.sunburst => chart::map(&mut pm, &frame, &v.arcs, Lens::Sweep(t), 1.0, None, None),
-            Some(Motion::Reveal) => chart::tiles(&mut pm, &frame, &v.arcs, &v.rects, |r| r, t as f32, None, None),
-            Some(Motion::Open { old, span, into }) => {
-                let (before, after) = match span {
-                    Some((start, end, ring)) if *into => (Lens::Into { start: *start, end: *end, ring: *ring, t }, Lens::From { start: *start, end: *end, ring: *ring, t }),
-                    Some((start, end, ring)) => (Lens::From { start: *start, end: *end, ring: *ring, t: 1.0 - t }, Lens::Into { start: *start, end: *end, ring: *ring, t: 1.0 - t }),
-                    None => (Lens::Still, Lens::Still),
-                };
-                chart::map(&mut pm, &frame, old, before, 1.0 - t as f32, None, None);
-                chart::map(&mut pm, &frame, &v.arcs, after, t as f32, None, None);
+            Some(Motion::Gauge { from, to }) => chart::gauge(&mut pm, &frame, from + (to - from) * (1.0 - (1.0 - part).powi(3)), 1.0),
+            _ if v.tree.is_none() => chart::gauge(&mut pm, &frame, v.gauge, 1.0),
+            Some(Motion::Sunburst { morph, gauge }) => {
+                if let Some(share) = gauge {
+                    chart::gauge(&mut pm, &frame, *share, (1.0 - part * 2.5).max(0.0) as f32);
+                }
+                let (shapes, rings) = morph.at(part);
+                frame.r = morph::radii(frame.r, rings);
+                chart::shapes(&mut pm, &frame, &shapes, ((part - 0.6) / 0.4).max(0.0) as f32);
             }
+            Some(Motion::Tiles) => chart::tiles(&mut pm, &frame, &v.arcs, &v.rects, |r| r, morph::spring(part) as f32, &[], None),
             Some(Motion::Zoom { old, rects, tile, into }) => {
                 // `at` runs from the outer map (0) to the folder inside it (1).
+                let t = morph::spring(part);
                 let at = if *into { t } else { 1.0 - t };
                 let (outer, inner) = if *into { ((old, rects), (&v.arcs, &v.rects)) } else { ((&v.arcs, &v.rects), (old, rects)) };
                 let tile = tile.unwrap_or(all);
                 let seen = all.toward(tile, at);
                 let holder = all.carry(seen, tile);
-                chart::tiles(&mut pm, &frame, outer.0, outer.1, |r| all.carry(seen, r), 1.0 - at as f32, None, None);
-                chart::tiles(&mut pm, &frame, inner.0, inner.1, |r| holder.carry(all, r), at as f32, None, None);
+                chart::tiles(&mut pm, &frame, outer.0, outer.1, |r| all.carry(seen, r), 1.0 - at as f32, &[], None);
+                chart::tiles(&mut pm, &frame, inner.0, inner.1, |r| holder.carry(all, r), at as f32, &[], None);
             }
-            None if v.sunburst => chart::map(&mut pm, &frame, &v.arcs, Lens::Still, 1.0, v.lit, focus),
-            None => chart::tiles(&mut pm, &frame, &v.arcs, &v.rects, |r| r, 1.0, v.lit, focus),
+            None if v.sunburst => {
+                let rest = morph::rest(&v.arcs, v.node.unwrap_or(0), &palette);
+                chart::map(&mut pm, &frame, &v.arcs, &chart::lit_shapes(&palette, &v.arcs, rest, &v.glow), &v.glow, focus);
+            }
+            None => chart::tiles(&mut pm, &frame, &v.arcs, &v.rects, |r| r, 1.0, &v.glow, focus),
         }
-        if v.anim.is_some() {
-            self.spare.set(ui.get_chart().to_rgba8_premultiplied());
-        }
-        ui.set_chart(Image::from_rgba8_premultiplied(picture));
+        Some(picture)
+    }
+    /// Has the middle take its new words quietly, as the movement that brings them is under way.
+    fn hush(&self) {
+        self.ui().set_centre_on(self.still.get());
     }
     fn animate(self: &Rc<Self>, motion: Motion, ms: i64) {
         // Movement nobody sees is not worth drawing.
         if self.still.get() || self.view.borrow().tab != MAP {
-            self.view.borrow_mut().anim = None;
-            self.ui().set_labels_on(true);
+            self.halt();
             return self.draw();
         }
         self.view.borrow_mut().anim = Some(Anim { motion, started: Instant::now(), length: Duration::from_millis(ms.max(1) as u64) });
         self.ui().set_labels_on(false);
+        self.run();
+    }
+    /// Has the window draw the map once per frame until nothing on it moves.
+    fn run(self: &Rc<Self>) {
+        if self.ui().get_moving() {
+            return;
+        }
+        self.view.borrow_mut().lit_at = Some(Instant::now());
+        self.ui().set_moving(true);
         let w = self.clone();
-        self.timer.start(TimerMode::Repeated, Duration::from_millis(FRAME), move || {
-            let over = w.view.borrow().anim.as_ref().is_none_or(|a| a.started.elapsed() >= a.length);
-            if over {
-                w.view.borrow_mut().anim = None;
-                w.timer.stop();
+        self.timer.start(TimerMode::Repeated, Duration::from_millis(LOOK), move || {
+            let (part, settled) = {
+                let mut v = w.view.borrow_mut();
+                let part = v.anim.as_ref().map_or(1.0, Anim::part);
+                if part >= 1.0 {
+                    v.anim = None;
+                }
+                (part, !w.shine(&mut v, 0.0))
+            };
+            if part >= 0.2 {
+                w.ui().set_centre_on(true);
+            }
+            if part >= NEAR {
                 w.ui().set_labels_on(true);
             }
-            w.draw();
+            if part >= 1.0 && settled {
+                w.halt();
+                if w.view.borrow().stale { w.map() } else { w.draw() }
+            }
         });
-        self.draw();
+    }
+    /// Ends every movement of the map at once.
+    pub fn halt(&self) {
+        self.timer.stop();
+        {
+            let mut v = self.view.borrow_mut();
+            v.anim = None;
+            let want = chart::lights(&v.arcs, v.lit);
+            v.glow = want;
+        }
+        self.frames.take();
+        self.ui().set_moving(false);
+        self.ui().set_centre_on(true);
+        self.ui().set_labels_on(true);
+    }
+    /// What is on screen now, and how many rings fill it, to move on from.
+    fn seen(&self) -> (Vec<Shape>, f64) {
+        let v = self.view.borrow();
+        match &v.anim {
+            Some(a) => match &a.motion {
+                Motion::Sunburst { morph, .. } => morph.at(a.part()),
+                _ => (vec![], v.rings as f64),
+            },
+            None => {
+                let palette = self.palette.borrow();
+                let rest = morph::rest(&v.arcs, v.node.unwrap_or(0), &palette);
+                (chart::lit_shapes(&palette, &v.arcs, rest, &v.glow), v.rings as f64)
+            }
+        }
     }
     /// A length of time from the theme, in milliseconds.
     fn time(&self, of: impl Fn(&crate::T) -> i64) -> i64 {
@@ -186,20 +279,18 @@ impl Window {
     // ---------- what the window says ----------
     /// The map and everything beside it, for the folder shown.
     pub fn map(self: &Rc<Self>) {
+        self.drawn.set(self.room());
+        if self.refit() {
+            return;
+        }
         let at = self.view.borrow().node.unwrap_or(0);
         let (arcs, rects) = self.layout(at);
-        self.drawn.set((self.ui().get_chart_width(), self.ui().get_chart_height()));
         {
             let mut v = self.view.borrow_mut();
-            if v.anim.as_ref().is_some_and(|a| !matches!(a.motion, Motion::Gauge { .. })) {
-                // The list may have changed under a running animation; it ends here.
-                v.anim = None;
-                self.ui().set_labels_on(true);
-            }
             if arcs.len() != v.arcs.len() {
                 (v.lit, v.focus) = (None, None);
             }
-            (v.arcs, v.rects) = (arcs, rects);
+            (v.arcs, v.rects, v.stale) = (arcs, rects, false);
         }
         self.beside();
         self.draw();
@@ -312,10 +403,19 @@ impl Window {
     /// Plays the finished map in.
     pub fn reveal_map(self: &Rc<Self>) {
         if self.view.borrow().tree.is_some() {
-            self.animate(Motion::Reveal, self.time(|t| t.get_map_reveal()));
+            let gauge = Some(self.view.borrow().gauge);
+            self.hush();
+            self.unfold(gauge, self.time(|t| t.get_map_reveal()));
         } else {
             self.idle_gauge();
         }
+    }
+    fn unfold(self: &Rc<Self>, gauge: Option<f64>, ms: i64) {
+        let motion = {
+            let v = self.view.borrow();
+            if v.sunburst { Motion::Sunburst { morph: Morph::unfold(morph::rest(&v.arcs, v.node.unwrap_or(0), &self.palette.borrow()), v.rings as f64), gauge } } else { Motion::Tiles }
+        };
+        self.animate(motion, ms);
     }
     /// Shows another folder of the scan on the map.
     pub fn open(self: &Rc<Self>, folder: usize) {
@@ -330,19 +430,27 @@ impl Window {
             return;
         }
         let (arcs, rects) = self.layout(folder);
+        let (now, filled) = self.seen();
         let motion = {
             let mut v = self.view.borrow_mut();
             let place = |list: &[Arc], which: usize| list.iter().position(|a| a.tile.kind == Kind::Folder && a.tile.index == which);
             let (inward, outward) = (place(&v.arcs, folder), place(&arcs, was));
             let motion = if v.sunburst {
-                let span = |a: &Arc| (a.start, a.end, a.ring as f64);
-                Motion::Open { span: inward.map(|i| span(&v.arcs[i])).or(outward.map(|i| span(&arcs[i]))), old: std::mem::take(&mut v.arcs), into: inward.is_some() }
+                // Going up several folders at once, the old one goes into the arc it lies in.
+                let up = || v.tree.as_ref().and_then(|t| t.trail(was).into_iter().rev().find_map(|f| place(&arcs, f)));
+                let way = match inward {
+                    Some(i) => Way::In(Span::of(&v.arcs[i])),
+                    None => up().map_or(Way::Same, |i| Way::Out(Span::of(&arcs[i]))),
+                };
+                let rings = v.rings as f64;
+                Motion::Sunburst { morph: Morph::new(now, morph::rest(&arcs, folder, &self.palette.borrow()), way, (filled, rings)), gauge: None }
             } else {
                 Motion::Zoom { tile: inward.and_then(|i| v.rects.get(i).copied()).or(outward.and_then(|i| rects.get(i).copied())), old: std::mem::take(&mut v.arcs), rects: std::mem::take(&mut v.rects), into: inward.is_some() }
             };
             // With the keyboard, going up lands on the folder just left, and going in on its largest folder.
             v.focus = if v.keyboard { focus_on(&arcs, was) } else { None };
             (v.arcs, v.rects, v.lit) = (arcs, rects, None);
+            v.glow.clear();
             (v.node, v.page) = (Some(folder), 0);
             v.selected.clear();
             motion
@@ -350,6 +458,7 @@ impl Window {
         self.beside();
         self.crumbs();
         self.controls();
+        self.hush();
         self.animate(motion, self.time(|t| t.get_map_open()));
     }
     pub fn act(self: &Rc<Self>, arc: usize) {
@@ -377,7 +486,7 @@ impl Window {
         }
         parent.is_some()
     }
-    pub fn light(&self, arc: Option<usize>) {
+    pub fn light(self: &Rc<Self>, arc: Option<usize>) {
         {
             let mut v = self.view.borrow_mut();
             if v.lit == arc || v.anim.is_some() {
@@ -386,7 +495,12 @@ impl Window {
             v.lit = arc;
         }
         self.centre();
-        self.draw();
+        if self.still.get() {
+            self.halt();
+            self.draw();
+        } else {
+            self.run();
+        }
     }
     /// The arc under a point of the chart; `Err(true)` for the middle of the sunburst.
     pub fn at(&self, x: f32, y: f32) -> Result<usize, bool> {
@@ -449,12 +563,44 @@ impl Window {
         self.centre();
         self.draw();
     }
+    /// Brings a moving map up to date without stopping it: just as a finished scan's map unfolds, its room changes and the
+    /// lists around it fill. False when no map is moving. What cannot change on the way is laid out when it ends.
+    fn refit(&self) -> bool {
+        let at = {
+            let v = self.view.borrow();
+            match v.anim.as_ref().map(|a| &a.motion) {
+                None | Some(Motion::Gauge { .. }) => return false,
+                Some(_) => v.node.unwrap_or(0),
+            }
+        };
+        let (arcs, rects) = self.layout(at);
+        {
+            let mut v = self.view.borrow_mut();
+            let (sunburst, rings) = (v.sunburst, v.rings as f64);
+            if let Some(a) = &mut v.anim {
+                match &mut a.motion {
+                    Motion::Sunburst { morph, gauge: Some(_) } if sunburst => *morph = Morph::unfold(morph::rest(&arcs, at, &self.palette.borrow()), rings),
+                    Motion::Tiles => {}
+                    _ => {
+                        v.stale = true;
+                        return true;
+                    }
+                }
+            }
+            (v.arcs, v.rects) = (arcs, rects);
+        }
+        self.beside();
+        true
+    }
+    /// The chart's size and the display's scale.
+    fn room(&self) -> (f32, f32, f32) {
+        let ui = self.ui();
+        (ui.get_chart_width(), ui.get_chart_height(), ui.window().scale_factor())
+    }
     /// Called for the width and again for the height: the second call finds the map already in its new size.
     pub fn resized(self: &Rc<Self>) {
         self.apply_zoom();
-        let ui = self.ui();
-        let size = (ui.get_chart_width(), ui.get_chart_height());
-        if self.view.borrow().tab == MAP && self.drawn.get() != size {
+        if self.view.borrow().tab == MAP && self.drawn.get() != self.room() {
             self.map();
         }
     }
@@ -464,16 +610,28 @@ impl Window {
             if v.sunburst == on {
                 return;
             }
-            (v.sunburst, v.lit, v.focus, v.anim) = (on, None, None, None);
+            (v.sunburst, v.lit, v.focus) = (on, None, None);
         }
+        self.halt();
         self.save_view();
         self.map();
-        self.animate(Motion::Reveal, self.time(|t| t.get_map_style()));
+        self.unfold(None, self.time(|t| t.get_map_style()));
     }
     pub fn set_rings(self: &Rc<Self>, n: usize) {
-        self.view.borrow_mut().rings = n.clamp(1, sunburst::MAX_DEPTH);
+        let n = n.clamp(1, sunburst::MAX_DEPTH);
+        if n == self.view.borrow().rings {
+            return;
+        }
+        let (now, filled) = self.seen();
+        self.view.borrow_mut().rings = n;
         self.save_view();
+        self.halt();
         self.map();
+        let next = {
+            let v = self.view.borrow();
+            morph::rest(&v.arcs, v.node.unwrap_or(0), &self.palette.borrow())
+        };
+        self.animate(Motion::Sunburst { morph: Morph::new(now, next, Way::Same, (filled, n as f64)), gauge: None }, self.time(|t| t.get_map_rings()));
     }
 
     /// The folders above the view: the way down to the folder shown.
