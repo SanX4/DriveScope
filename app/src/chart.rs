@@ -1,4 +1,5 @@
 //! Draws the round chart (the drive's gauge, or the sunburst map) into an image. No window code here.
+use crate::morph::{Glow, Shape};
 use crate::sunburst::{Arc, Radii, TAU};
 use crate::tree::Kind;
 use crate::treemap::Rect;
@@ -60,6 +61,10 @@ fn paint(c: Rgb, alpha: f32) -> Paint<'static> {
     p
 }
 
+/// How round an arc's corners are, and how far the folder pointed at slides out, in window units.
+const CORNER: f64 = 4.0;
+const SLIDE: f64 = 3.0;
+
 /// Where the chart sits in its image, in image pixels.
 #[derive(Clone, Copy)]
 pub struct Frame<'a> {
@@ -85,7 +90,7 @@ fn line_arc(b: &mut PathBuilder, f: &Frame, radius: f64, from: f64, to: f64, fir
     }
 }
 
-/// A ring segment, `gap` pixels narrower all round so neighbours are kept apart by an even line of the island.
+/// A ring segment with soft corners, `gap` pixels narrower all round so neighbours are kept apart by an even line of the island.
 fn segment(f: &Frame, inner: f64, outer: f64, a0: f64, a1: f64, gap: f64) -> Option<Path> {
     let (inner, outer) = (inner + gap, outer - gap);
     if outer - inner < 0.3 || inner <= 0.0 || a1 <= a0 {
@@ -99,16 +104,30 @@ fn segment(f: &Frame, inner: f64, outer: f64, a0: f64, a1: f64, gap: f64) -> Opt
         b.close();
         return b.finish();
     }
-    let (go, gi) = (gap / outer, gap / inner);
     let mid = (a0 + a1) / 2.0;
-    line_arc(&mut b, f, outer, (a0 + go).min(mid), (a1 - go).max(mid), true);
-    line_arc(&mut b, f, inner, (a1 - gi).max(mid), (a0 + gi).min(mid), false);
+    // `off` pixels in from the side that starts (or ends) the segment, at `radius`.
+    let from = |radius: f64, off: f64| (a0 + (gap + off) / radius).min(mid);
+    let to = |radius: f64, off: f64| (a1 - (gap + off) / radius).max(mid);
+    let soft = |radius: f64| (CORNER * f.scale).min((outer - inner) / 2.0).min(((a1 - a0) * radius / 2.0 - gap).max(0.0));
+    let (co, ci) = (soft(outer), soft(inner));
+    let at = |radius: f64, a: f64| ((f.cx + radius * a.sin()) as f32, (f.cy - radius * a.cos()) as f32);
+    let turn = |b: &mut PathBuilder, corner: (f32, f32), end: (f32, f32)| b.quad_to(corner.0, corner.1, end.0, end.1);
+    line_arc(&mut b, f, outer, from(outer, co), to(outer, co), true);
+    turn(&mut b, at(outer, to(outer, 0.0)), at(outer - co, to(outer - co, 0.0)));
+    let (x, y) = at(inner + ci, to(inner + ci, 0.0));
+    b.line_to(x, y);
+    turn(&mut b, at(inner, to(inner, 0.0)), at(inner, to(inner, ci)));
+    line_arc(&mut b, f, inner, to(inner, ci), from(inner, ci), false);
+    turn(&mut b, at(inner, from(inner, 0.0)), at(inner + ci, from(inner + ci, 0.0)));
+    let (x, y) = at(outer - co, from(outer - co, 0.0));
+    b.line_to(x, y);
+    turn(&mut b, at(outer, from(outer, 0.0)), at(outer, from(outer, co)));
     b.close();
     b.finish()
 }
 
 /// The drive as a ring: `share` of it filled.
-pub fn gauge(pm: &mut PixmapMut, f: &Frame, share: f64) {
+pub fn gauge(pm: &mut PixmapMut, f: &Frame, share: f64, alpha: f32) {
     let (track, colour) = f.palette.contrast.map_or((f.palette.track, f.palette.accent), |c| (c.dim, c.high));
     let width = 10.0 * f.scale;
     let radius = (f.palette.gauge * f.scale).min(f.r.outer) - width / 2.0;
@@ -120,7 +139,7 @@ pub fn gauge(pm: &mut PixmapMut, f: &Frame, share: f64) {
         let mut b = PathBuilder::new();
         line_arc(&mut b, f, radius, 0.0, to, true);
         if let Some(p) = b.finish() {
-            pm.stroke_path(&p, &paint(c, 1.0), &Stroke { width: width as f32, line_cap: LineCap::Round, ..Stroke::default() }, Transform::identity(), None);
+            pm.stroke_path(&p, &paint(c, alpha), &Stroke { width: width as f32, line_cap: LineCap::Round, ..Stroke::default() }, Transform::identity(), None);
         }
     };
     ring(TAU, track);
@@ -129,70 +148,65 @@ pub fn gauge(pm: &mut PixmapMut, f: &Frame, share: f64) {
     }
 }
 
-/// How a layout is placed while the map moves into or out of one of its folders.
-#[derive(Clone, Copy)]
-pub enum Lens {
-    Still,
-    /// Moving into the span `start..end` that sits on ring `ring`: at 1 it fills the chart.
-    Into { start: f64, end: f64, ring: f64, t: f64 },
-    /// The whole chart drawn small, inside that span: at 1 it is in its own place.
-    From { start: f64, end: f64, ring: f64, t: f64 },
-    /// Growing clockwise from the top.
-    Sweep(f64),
+/// Draws the sunburst's shapes. `edges` is how clearly partly read folders are marked.
+pub fn shapes(pm: &mut PixmapMut, f: &Frame, shapes: &[Shape], edges: f32) {
+    for s in shapes.iter().filter(|s| s.alpha > 0.0) {
+        shape(pm, f, s, 0.0, edges);
+    }
 }
-fn lerp(a: f64, b: f64, t: f64) -> f64 {
-    a + (b - a) * t
-}
-impl Lens {
-    fn place(&self, a: &Arc) -> (f64, f64, f64) {
-        let ring = a.ring as f64;
-        match *self {
-            Lens::Still => (a.start, a.end, ring),
-            Lens::Sweep(t) => (a.start * t, a.end * t, ring),
-            Lens::Into { start, end, ring: k, t } => {
-                let to = |x: f64| ((x - start) / (end - start)).clamp(0.0, 1.0) * TAU;
-                (lerp(a.start, to(a.start), t), lerp(a.end, to(a.end), t), ring - k * t)
-            }
-            Lens::From { start, end, ring: k, t } => {
-                let from = |x: f64| start + x / TAU * (end - start);
-                (lerp(from(a.start), a.start, t), lerp(from(a.end), a.end, t), ring + k * (1.0 - t))
+fn shape(pm: &mut PixmapMut, f: &Frame, s: &Shape, lit: f32, edges: f32) {
+    let gap = f.scale;
+    let (inner, outer) = (f.r.inner(s.low), f.r.inner(s.high));
+    // Pressed flat on its way in or out, it would be no more than a stray line.
+    if outer - inner < 0.3 || (s.end - s.start) * outer < 2.0 * gap + 0.5 * f.scale {
+        return;
+    }
+    let (inner, outer) = (inner + s.out * f.scale, outer + s.out * f.scale);
+    let Some(path) = segment(f, inner, outer, s.start, s.end, gap) else { return };
+    match f.palette.contrast {
+        Some(c) => outline(pm, f, &path, c, s.alpha, lit > 0.5),
+        None => {
+            pm.fill_path(&path, &paint(s.colour, s.alpha), FillRule::Winding, Transform::identity(), None);
+        }
+    }
+    if s.partial && edges > 0.0 {
+        // A folder that was not fully read has a dotted outer edge.
+        let r = outer - gap - 2.0 * f.scale;
+        let side = (2.0 * gap + CORNER * f.scale) / r.max(1.0);
+        if r > inner && s.end - s.start > 2.0 * side {
+            let mut b = PathBuilder::new();
+            line_arc(&mut b, f, r, s.start + side, s.end - side, true);
+            if let Some(p) = b.finish() {
+                dotted(pm, f, &p, s.alpha * edges);
             }
         }
     }
 }
-
-/// Draws the arcs. `lit` is the arc pointed at (the rest step back), `focus` the one the keyboard is on.
-pub fn map(pm: &mut PixmapMut, f: &Frame, arcs: &[Arc], lens: Lens, alpha: f32, lit: Option<usize>, focus: Option<usize>) {
-    let gap = 1.0 * f.scale;
-    for (i, a) in arcs.iter().enumerate() {
-        let (a0, a1, ring) = lens.place(a);
-        let (inner, outer) = (f.r.inner(ring), f.r.inner(ring + 1.0));
-        let Some(path) = segment(f, inner, outer, a0, a1, gap) else { continue };
-        let base = f.palette.on_ring(a.tile.kind, a.branch, a.ring);
-        let colour = match lit {
-            // The item pointed at shows its full colour, on which its name still reads.
-            Some(l) if l == i => f.palette.hue(a.tile.kind, a.branch),
-            Some(l) if !on_the_way(arcs, l, i) => mix(base, f.palette.back, 0.42),
-            _ => base,
-        };
-        match f.palette.contrast {
-            Some(c) => outline(pm, f, &path, c, alpha, lit == Some(i)),
-            None => {
-                pm.fill_path(&path, &paint(colour, alpha), FillRule::Winding, Transform::identity(), None);
-            }
-        }
-        if a.tile.partial && matches!(lens, Lens::Still) {
-            // A folder that was not fully read has a dotted outer edge.
-            let mut b = PathBuilder::new();
-            let r = outer - gap - 2.0 * f.scale;
-            line_arc(&mut b, f, r, a0 + 2.0 * gap / r, (a1 - 2.0 * gap / r).max(a0 + 2.0 * gap / r), true);
-            if let Some(p) = b.finish() {
-                dotted(pm, f, &p, alpha);
-            }
-        }
+/// How each arc should answer the pointer on `lit`: its own line of folders stays bright, what is in it slides out along
+/// with it, and the rest steps back.
+pub fn lights(arcs: &[Arc], lit: Option<usize>) -> Vec<Glow> {
+    let on = |yes: bool| if yes { 1.0 } else { 0.0 };
+    (0..arcs.len()).map(|i| lit.map_or(Glow::default(), |l| {
+        let inside = above(arcs, i, l);
+        Glow { lit: on(l == i), back: on(!inside && !above(arcs, l, i)), out: on(inside) }
+    })).collect()
+}
+/// The map at rest under the light `glow`.
+pub fn lit_shapes(palette: &Palette, arcs: &[Arc], mut rest: Vec<Shape>, glow: &[Glow]) -> Vec<Shape> {
+    for ((s, a), g) in rest.iter_mut().zip(arcs).zip(glow) {
+        // The item pointed at shows its full colour, on which its name still reads.
+        s.colour = mix(mix(s.colour, palette.back, 0.42 * g.back), palette.hue(a.tile.kind, a.branch), g.lit);
+        s.out = SLIDE * g.out as f64;
+    }
+    rest
+}
+/// Draws the map at rest. `rest` are its shapes as they are lit, `focus` is the arc the keyboard is on.
+pub fn map(pm: &mut PixmapMut, f: &Frame, arcs: &[Arc], rest: &[Shape], glow: &[Glow], focus: Option<usize>) {
+    for (i, s) in rest.iter().enumerate() {
+        shape(pm, f, s, glow.get(i).map_or(0.0, |g| g.lit), 1.0);
     }
     if let Some(a) = focus.and_then(|i| arcs.get(i)) {
-        if let Some(p) = segment(f, f.r.inner(a.ring as f64), f.r.inner(a.ring as f64 + 1.0), a.start, a.end, gap) {
+        if let Some(p) = segment(f, f.r.inner(a.ring as f64), f.r.inner(a.ring as f64 + 1.0), a.start, a.end, f.scale) {
             pm.stroke_path(&p, &paint(f.palette.contrast.map_or(f.palette.mark, |c| c.high), 1.0), &Stroke { width: 2.4 * f.scale as f32, ..Stroke::default() }, Transform::identity(), None);
         }
     }
@@ -226,13 +240,14 @@ fn rounded(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<Path> {
     b.finish()
 }
 /// Draws the treemap. `rects` belong to `arcs`, in window units; `place` moves them while a folder opens or closes.
-pub fn tiles(pm: &mut PixmapMut, f: &Frame, arcs: &[Arc], rects: &[Rect], place: impl Fn(Rect) -> Rect, alpha: f32, lit: Option<usize>, focus: Option<usize>) {
+pub fn tiles(pm: &mut PixmapMut, f: &Frame, arcs: &[Arc], rects: &[Rect], place: impl Fn(Rect) -> Rect, alpha: f32, glow: &[Glow], focus: Option<usize>) {
     let gap = (3.0 * f.scale).round();
     for (i, (a, r)) in arcs.iter().zip(rects).enumerate() {
         if !r.shown() {
             continue;
         }
         let r = place(*r);
+        let lit = glow.get(i).map_or(0.0, |g| g.lit);
         // Whole pixels, so every gap is equally sharp.
         let (x, y) = ((r.x * f.scale).round(), (r.y * f.scale).round());
         let (w, h) = (((r.x + r.w) * f.scale).round() - x - gap, ((r.y + r.h) * f.scale).round() - y - gap);
@@ -242,10 +257,10 @@ pub fn tiles(pm: &mut PixmapMut, f: &Frame, arcs: &[Arc], rects: &[Rect], place:
         let round = 8.0 * f.scale as f32;
         let Some(path) = rounded(x as f32, y as f32, w as f32, h as f32, round) else { continue };
         if let Some(c) = f.palette.contrast {
-            outline(pm, f, &path, c, alpha, lit == Some(i));
+            outline(pm, f, &path, c, alpha, lit > 0.5);
         } else {
             let base = f.palette.hue(a.tile.kind, a.branch);
-            let colour = if lit == Some(i) { base } else { mix(base, f.palette.back, 0.16) };
+            let colour = mix(base, f.palette.back, 0.16 * (1.0 - lit));
             pm.fill_path(&path, &paint(colour, alpha), FillRule::Winding, Transform::identity(), None);
         }
         let inset = 3.0 * f.scale as f32;
@@ -262,9 +277,9 @@ pub fn tiles(pm: &mut PixmapMut, f: &Frame, arcs: &[Arc], rects: &[Rect], place:
         }
     }
 }
-/// `i` is the arc `lit`, one it sits on, or one that sits on it.
-fn on_the_way(arcs: &[Arc], lit: usize, i: usize) -> bool {
-    let above = |mut from: usize, to: usize| loop {
+/// Whether `from` is the arc `to` or sits on it, however far out.
+fn above(arcs: &[Arc], mut from: usize, to: usize) -> bool {
+    loop {
         if from == to {
             return true;
         }
@@ -272,8 +287,7 @@ fn on_the_way(arcs: &[Arc], lit: usize, i: usize) -> bool {
             Some(p) => from = p,
             None => return false,
         }
-    };
-    above(lit, i) || above(i, lit)
+    }
 }
 
 /// The width, up to `want`, of a one-line label of height `h` centred on the arc, or None when hardly any fits.

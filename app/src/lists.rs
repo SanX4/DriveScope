@@ -449,13 +449,13 @@ impl Window {
             if left && v.tab == tab {
                 v.node = None;
             }
-            (v.tab, v.page, v.age, v.lit, v.anim) = (tab, 0, if left { 0 } else { v.age }, None, None);
+            (v.tab, v.page, v.age, v.lit) = (tab, 0, if left { 0 } else { v.age }, None);
             v.selected.clear();
             v.query.clear();
         }
         let ui = self.ui();
         ui.set_hint(SharedString::new());
-        ui.set_labels_on(true);
+        self.halt();
         ui.global::<Listing>().set_top(0.0);
         self.show();
         if tab == MAP {
