@@ -26,7 +26,8 @@
   <a href="#everything-in-the-box">Everything in the box</a> ·
   <a href="#careful-with-your-files">Your files</a> ·
   <a href="#under-the-hood">Under the hood</a> ·
-  <a href="#build-from-source">Build</a>
+  <a href="#build-from-source">Build</a> ·
+  <a href="#contributing">Contribute</a>
 </p>
 
 <br>
@@ -214,7 +215,7 @@ What changed in each version is in the [changelog](CHANGELOG.md).
 > The downloads are not code-signed, so Windows SmartScreen may warn the first time you run them
 > ("More info", then "Run anyway"). To check a file against `SHA256SUMS.txt`, run
 > `Get-FileHash` on it in PowerShell. If something breaks, please
-> [report it](https://github.com/SanX4/DriveScope/issues).
+> [report it](https://github.com/SanX4/DriveScope/issues/new/choose).
 
 <a id="what-it-cannot-do-yet"></a>
 
@@ -239,11 +240,15 @@ The [full list](docs/LIMITATIONS.md) says exactly where the edges are.
 
 ## Build from source
 
-You need Rust and the MSVC build tools with the Windows SDK.
+You need Git, [Rust](https://rustup.rs) and the MSVC build tools with the Windows SDK.
 
 ```powershell
+git clone https://github.com/SanX4/DriveScope.git
+cd DriveScope
 cargo run --release
 ```
+
+The first build takes a few minutes. The program is then `target\release\DriveScopeNative.exe`.
 
 To make the setup program and the portable file in `release\`, you also need Node.js:
 
@@ -254,7 +259,12 @@ npm run build
 
 The WebView2 edition of 1.7.0 is in `crates/drivescope-tauri`; `npm run start:tauri` runs it.
 
-Run the tests with `cargo test --workspace`. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Run the tests with `cargo test --workspace`.
+
+## Contributing
+
+Bug reports and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says what to include and which
+checks to run. A CSV report or a screenshot can show your file and folder names, so look at it before you post it.
 
 ## Security
 
