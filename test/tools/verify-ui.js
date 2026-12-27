@@ -445,6 +445,8 @@ async function verifyUI(page, dataDir) {
       assert.match(await press('Home'),/^Big,/);await press('ArrowRight');
       assert.ok(await evaluate('document.querySelector("#map .sb-focus").getAttribute("d").length>10'),'The focused arc gets a visible outline');
       assert.equal(await evaluate('document.querySelector("#map .sb-centre-name").textContent'),'Media','The centre shows the focused arc');
+      await evaluate('document.querySelector("#map svg").dispatchEvent(new PointerEvent("pointerover",{bubbles:true}));');
+      assert.equal(await evaluate('document.querySelector("#map .sb-centre-name").textContent'),'Media','A pointer resting beside the arcs does not take that away');
       await press('Enter');assert.equal(await evaluate('state.tree.nodes[state.node].name'),'Media','Enter opens the folder');
       assert.equal(await evaluate('document.activeElement.id'),'map');
       await evaluate('document.querySelector("#map .sb-arcs [tabindex=\'0\']").focus();');await press('Escape');

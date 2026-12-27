@@ -135,8 +135,10 @@ function render(box, expanded, index, {depth, files = [], format, percent, onOpe
     if (a.kind === 'folder') onOpen(a.index); else if (a.kind === 'file') onReveal(a.path);
   };
   svg.addEventListener('click', e => {const g = e.target.closest('[role=button]'); if (g && svg.contains(g)) act(g);});
-  svg.addEventListener('pointerover', e => {const g = e.target.closest('.sb-arc'); const h = g && hoverText.get(g.dataset.id); if (h) showInfo(h[0], h[1]); else if (e.target.closest('.sb-centre') === null) home();});
-  svg.addEventListener('pointerleave', () => {if (!svg.contains(document.activeElement) || !document.activeElement.classList.contains('sb-arc')) home();});
+  // Away from the arcs the centre goes back to the folder, unless an arc has the focus: a pointer at rest must not hide that.
+  const rest = () => {if (!svg.contains(document.activeElement) || !document.activeElement.classList.contains('sb-arc')) home();};
+  svg.addEventListener('pointerover', e => {const g = e.target.closest('.sb-arc'); const h = g && hoverText.get(g.dataset.id); if (h) showInfo(h[0], h[1]); else if (e.target.closest('.sb-centre') === null) rest();});
+  svg.addEventListener('pointerleave', () => rest());
   // What follows from an arc taking focus: it becomes the tab stop, gets the outline (for keyboard focus only) and shows in the centre.
   const noted = g => {
     last.id = g.dataset.id;
