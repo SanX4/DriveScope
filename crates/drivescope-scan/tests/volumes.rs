@@ -9,8 +9,9 @@ use std::process::Command;
 use std::sync::Mutex;
 use support::*;
 
-/// The part of Windows that writes disc images cannot always start twice at once.
-static WRITER: Mutex<()> = Mutex::new(());
+/// One added drive at a time: two at once can be given the same drive letter, and the part of Windows that writes disc
+/// images cannot always start twice.
+static TURN: Mutex<()> = Mutex::new(());
 const FILES: &[(&str, usize)] = &[("a.txt", 1234), ("sub/b.bin", 5000), ("sub/deep/c.bin", 70000)];
 
 fn powershell(args: &[&str]) -> String {
@@ -35,13 +36,13 @@ fn disc(systems: &str) {
     if std::env::var_os("DRIVESCOPE_TEST_ISO").is_none() {
         return eprintln!("skipped: set DRIVESCOPE_TEST_ISO=1 to add a disc for a moment");
     }
+    // Kept until the drive is gone again.
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
     let f = Folder::new(&[]);
     std::fs::create_dir(f.at("source")).unwrap();
     fill(&f.at("source"), FILES);
     let iso = f.text("volume.iso");
-    let turn = WRITER.lock().unwrap_or_else(|e| e.into_inner());
     powershell(&["-File", concat!(env!("CARGO_MANIFEST_DIR"), "/tests/make-iso.ps1"), "-Source", &f.text("source"), "-Iso", &iso, "-FileSystems", systems, "-Label", "DSTEST"]);
-    drop(turn);
     let _off = Mounted(iso.clone());
     let root = drive(&powershell(&["-Command", &format!("Mount-DiskImage -ImagePath '{iso}' | Out-Null; (Get-DiskImage -ImagePath '{iso}' | Get-Volume).DriveLetter")]));
     let m = scan(&root, json!({}));
@@ -61,6 +62,8 @@ fn disk(system: &str) {
     if std::env::var_os("DRIVESCOPE_TEST_VHD").is_none() {
         return eprintln!("skipped: set DRIVESCOPE_TEST_VHD=1 in an elevated shell to add a disk for a moment");
     }
+    // Kept until the drive is gone again.
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
     let f = Folder::new(&[]);
     let vhd = f.text("volume.vhd");
     let _off = Mounted(vhd.clone());
