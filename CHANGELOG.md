@@ -7,20 +7,24 @@ Downloads start with 1.6.0. Versions 1.4.0 and 1.5.0 are tags in the source only
 
 ## [Unreleased]
 
-DriveScope gets a native window, with a pass over the whole interface: bugs, layout, colour and wording, and a faster
-scan. The Recycle Bin rules are unchanged.
+## [1.8.0] - 2026-12-27
+
+Minor release: DriveScope gets a native window, updates itself, and had a pass over the whole interface: bugs, layout,
+colour and wording, and a faster scan. The Recycle Bin rules are unchanged.
 
 ### Added
 
 - **The window is native.** It is drawn by the program itself, so it no longer needs the WebView2 runtime and no browser
   processes run beside it. An idle window took about 16 MB of memory instead of about 100 MB, measured on one computer.
   Settings, scan history and the cleanup log are read as before.
+- **Updates from inside the app.** DriveScope says when a new version is out. One click downloads it from GitHub, checks
+  it, installs it and opens DriveScope again, with a list of what is new. **Settings > Updates** can turn the check off.
 - **A calmer look:** rounded panels on a dark grey background, one accent colour, and the Inter typeface.
 - Setup adds a short README.txt next to the program.
 
 ### Changed
 
-- **Options** is now **Settings** (Ctrl+comma), wider and in three pages. New: scan when DriveScope opens, open with the
+- **Options** is now **Settings** (Ctrl+comma), wider and in four pages. New: scan when DriveScope opens, open with the
   drive used last, the page to show when a scan ends, an accent colour, the size of everything, less movement, restore
   defaults, and buttons for the data folder and the cleanup log. The scan mode is remembered.
 - Explanations no longer stand on the page. A small "i" next to a heading, a list or the map opens them in a panel.
@@ -341,7 +345,8 @@ Minor release: new capabilities, no breaking changes, installs over 1.3.1.
   `Cargo.toml`).
 - The installer test scripts read the version from `package.json` instead of hard-coding it.
 
-[Unreleased]: https://github.com/SanX4/DriveScope/compare/v1.7.0...main
+[Unreleased]: https://github.com/SanX4/DriveScope/compare/v1.8.0...main
+[1.8.0]: https://github.com/SanX4/DriveScope/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/SanX4/DriveScope/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/SanX4/DriveScope/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/SanX4/DriveScope/compare/v1.5.0...v1.6.0

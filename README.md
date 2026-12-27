@@ -44,7 +44,7 @@
   <img src="docs/images/map.png" alt="DriveScope showing a demo drive as a sunburst map, with the drive at the left and the folders and their sizes at the right" width="100%">
   <br>
   <sub>A full scan of a drive, drawn as rings of folders.<br>
-  Every screenshot here is the real app, showing a made-up drive. It is the new native window, which is <a href="#download">not in a release yet</a>.</sub>
+  Every picture here is the real app, showing a made-up drive.</sub>
 </p>
 
 <br>
@@ -171,7 +171,7 @@
     </td>
     <td width="33%" valign="top">
       <h4>🖥️ Comfort</h4>
-      Five accent colours · size from 75% to 200% · keyboard access · screen readers · follows reduced motion and high contrast
+      Five accent colours · size from 75% to 200% · updates from inside the app · keyboard access · screen readers · follows reduced motion and high contrast
     </td>
   </tr>
 </table>
@@ -196,7 +196,8 @@ A cleanup tool is one wrong click away from losing something, so nothing leaves 
 - A file that **changed since the scan** stays where it is.
 - Files in **Windows, Program Files, AppData** and similar places, and files that look like secrets,
   are shown but cannot be recycled.
-- **Nothing is uploaded.** There is no account and no telemetry.
+- **Nothing is uploaded.** There is no account and no telemetry. DriveScope goes online only to ask GitHub for
+  its latest version, and to download it when you say so. **Settings > Updates** turns the question off.
 
 The exact rules are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md#cleanup).
 
@@ -213,11 +214,10 @@ Get DriveScope from the [latest release](https://github.com/SanX4/DriveScope/rel
 
 What changed in each version is in the [changelog](CHANGELOG.md).
 
-> [!IMPORTANT]
-> **The latest release, 1.7.0, still has the earlier window**, with the same main features and a different look.
-> It draws with the Microsoft Edge WebView2 runtime, which is part of Windows 11 and of updated
-> Windows 10; the setup program downloads it from Microsoft if it is missing. The native window on this
-> page needs no runtime. Until it is released you can [build it yourself](#build-from-source).
+> [!TIP]
+> From 1.8.0 on, DriveScope tells you when there is a new version. **Update now** downloads it from GitHub,
+> checks it, installs it and opens DriveScope again with a list of what is new. Coming from 1.7.0 or earlier,
+> download the new version here once; your settings and scan history carry over.
 
 > [!NOTE]
 > The downloads are not code-signed, so Windows SmartScreen may warn the first time you run them
@@ -229,7 +229,7 @@ What changed in each version is in the [changelog](CHANGELOG.md).
 
 ### Known gaps
 
-- Windows only, no code signing and no automatic updates. Tested on Windows 11, mostly on one computer.
+- Windows only, and no code signing. Tested on Windows 11, mostly on one computer.
 - Network drives are not listed.
 - The maps need a full scan.
 - Scan speed has not been measured on a hard disk.

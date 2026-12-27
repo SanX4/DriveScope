@@ -1,7 +1,9 @@
 # What DriveScope cannot do yet
 
 - Windows only, 64-bit. It has been developed and tested on Windows 11, mostly on one computer.
-- Releases are not code-signed, and there are no automatic updates.
+- Releases are not code-signed. Updates are checked against the SHA-256 that GitHub gives for the file, which does
+  not help if somebody takes over the project's GitHub account.
+- Versions before 1.8.0 do not know about updates: download the new version once by hand.
 - Network drives are not listed, and only one drive is scanned at a time.
 - DriveScope runs with your own rights. Folders your account cannot open are counted and skipped, so a
   scan finds less than Windows reports as used. **Overview** says how much of the used space the

@@ -9,7 +9,8 @@ WHAT IT DOES WITH YOUR FILES
   Scanning reads names, sizes and dates, never what is inside a file.
   Nothing moves until you select files and confirm. They go to the Recycle Bin,
   and space comes back when you empty the bin in Windows.
-  Nothing is uploaded. There is no account and no telemetry.
+  Nothing is uploaded. There is no account and no telemetry. DriveScope goes
+  online only to ask GitHub for its latest version (Settings > Updates).
 
 WHERE IT KEEPS THINGS
   Settings, scan history and the cleanup log are in %APPDATA%\DriveScope.
@@ -17,8 +18,9 @@ WHERE IT KEEPS THINGS
   if you do not want them.
 
 UPDATE OR UNINSTALL
-  Close DriveScope first. To update, run the new Setup over the old one. To
-  uninstall, use Installed apps in Windows.
+  DriveScope says when there is a new version and installs it when you press
+  Update now. You can also close it and run a new Setup over the old one. To
+  uninstall, close it and use Installed apps in Windows.
 
 More help: https://github.com/SanX4/DriveScope
 

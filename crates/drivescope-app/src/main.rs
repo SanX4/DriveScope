@@ -11,6 +11,7 @@ mod keep;
 mod lists;
 mod map;
 mod morph;
+mod news;
 mod panels;
 mod prefs;
 mod rows;
@@ -20,6 +21,7 @@ mod system;
 mod theme;
 mod tree;
 mod treemap;
+mod update;
 #[cfg(test)]
 mod vectors;
 mod when;
@@ -123,6 +125,13 @@ fn wire(ui: &Main, w: &Rc<Window>) {
     on!(s, on_defaults, |a| a.default_prefs());
     on!(s, on_open_data, |a| if let Err(e) = system::open_folder(&a.app.data_dir) { a.notice(e) });
 
+    let u = ui.global::<Updates>();
+    on!(u, on_check, |a| a.look_for_update(true));
+    on!(u, on_go, |a| a.get_update());
+    on!(u, on_page, |_a| shell::explorer_open(update::page()));
+    on!(u, on_show_news, |a| a.show_news());
+    on!(u, on_set_auto, |a, on| a.prefer(|p| p.updates = on));
+
     let l = ui.global::<Listing>();
     on!(l, on_searched, |a, t| a.search(t.into()));
     on!(l, on_set_kind, |a, i| a.set_kind(i as usize));
@@ -169,7 +178,7 @@ fn dress(w: &Rc<Window>) -> bool {
 fn main() -> Result<(), slint::PlatformError> {
     // Tests run beside a copy the person may have open.
     #[cfg(not(feature = "verify-hooks"))]
-    if !system::only_copy() {
+    if !system::only_copy(std::env::args().any(|a| a == update::UPDATED)) {
         return Ok(());
     }
     #[cfg(feature = "verify-hooks")]

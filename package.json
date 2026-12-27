@@ -1,6 +1,6 @@
 {
   "name": "drivescope",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "A disk space analyzer for Windows, written in Rust",
   "author": "DriveScope",
   "license": "Apache-2.0",

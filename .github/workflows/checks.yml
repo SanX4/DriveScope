@@ -81,4 +81,4 @@ jobs:
         run: npm run build
       - name: Installer lifecycle, and the upgrade from the WebView2 edition
         shell: powershell
-        run: ./installer/verify-installer.ps1 -Native -TauriSetup (Get-Item release/DriveScope-*-Setup.exe | Where-Object Name -notlike '*Native*').FullName
+        run: ./installer/verify-installer.ps1 -Native -TauriSetup (Get-Item release/DriveScope-*-WebView2-Setup.exe).FullName

@@ -20,7 +20,7 @@ the program is listed with its licence in [`THIRD-PARTY-LICENSES.txt`](THIRD-PAR
 
 ## The WebView2 edition
 
-Version 1.7.0 is built from `crates/drivescope-tauri`. It uses [Tauri](https://tauri.app) and its
+Version 1.7.0 was built from `crates/drivescope-tauri`. It uses [Tauri](https://tauri.app) and its
 [dialog and single-instance plugins](https://github.com/tauri-apps/plugins-workspace) (MIT OR
 Apache-2.0), and Microsoft Edge WebView2, a part of Windows that is not distributed with it. A few
 crates that Tauri depends on (`cssparser`, `selectors`, `dtoa-short`, `option-ext`) are under

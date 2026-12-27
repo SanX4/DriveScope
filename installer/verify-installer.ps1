@@ -8,7 +8,7 @@ $ErrorActionPreference='Stop'
 $testBase=Join-Path ([IO.Path]::GetTempPath()) ('drivescope-installer-test-'+[guid]::NewGuid().ToString('N'))
 $testRoot=Join-Path $testBase 'DriveScope'
 $version=(Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '..\package.json')|ConvertFrom-Json).version
-$kind=if($Native) {'Native-'} else {''}
+$kind=if($Native) {''} else {'WebView2-'}
 $setup=Join-Path $PSScriptRoot "..\release\DriveScope-$version-${kind}Setup.exe"
 $portable=Join-Path $PSScriptRoot "..\release\DriveScope-$version-${kind}Portable.exe"
 $uninstallKey='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DriveScope'
@@ -58,6 +58,26 @@ try {
   Check (!$running.HasExited -and (Test-Path $exe)) 'The running application was neither closed nor removed'
   Stop-Process -Id $running.Id -Force; $running.WaitForExit(); $running=$null
   Start-Sleep -Seconds 2
+
+  if($Native) {
+    # What DriveScope does when it updates itself: it starts setup, and closes a moment later.
+    $running=Start-Process -FilePath $exe -PassThru
+    Start-Sleep -Seconds 4
+    $update=Start-Process -FilePath $setup -ArgumentList '/P','/R','/UPDATE' -PassThru
+    $null=$update.Handle
+    Start-Sleep -Seconds 3
+    Check (!$update.HasExited -and !$running.HasExited) 'An update waits for the running application'
+    Stop-Process -Id $running.Id -Force; $running.WaitForExit(); $running=$null
+    Check ($update.WaitForExit(60000) -and $update.ExitCode -eq 0) 'It installs once the application has closed'
+    foreach($i in 1..40) {
+      $running=Get-Process -Name DriveScope -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $exe} | Select-Object -First 1
+      if($running) {break}
+      Start-Sleep -Milliseconds 250
+    }
+    Check ($null -ne $running) 'It opens the application again, in the same folder'
+    Stop-Process -Id $running.Id -Force; $running.WaitForExit(); $running=$null
+    Start-Sleep -Seconds 2
+  }
 
   Set-Content -LiteralPath $sentinel -Value 'Preserve this unrelated file.' -NoNewline
   New-Item -ItemType Directory -Path (Join-Path $testRoot 'personal-folder') | Out-Null

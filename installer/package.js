@@ -1,5 +1,5 @@
 'use strict';
-// Builds DriveScope (crates/drivescope-app) into release/: DriveScope-<version>-Native-Setup.exe and -Native-Portable.exe.
+// Builds DriveScope (crates/drivescope-app) into release/: DriveScope-<version>-Setup.exe and -Portable.exe, the names the updater asks for.
 // The setup program comes from Tauri's bundler, with the identity and hooks.nsh of the WebView2 edition, so it upgrades an
 // installed DriveScope in place. Nothing is uploaded.
 const fs = require('node:fs/promises');
@@ -35,7 +35,7 @@ const run = (what, file, args) => {
 
   const out = path.join(root, 'release');
   await fs.mkdir(out, {recursive: true});
-  for (const [from, name] of [[path.join(place, 'bundle/nsis', `DriveScope_${version}_x64-setup.exe`), `DriveScope-${version}-Native-Setup.exe`], [exe, `DriveScope-${version}-Native-Portable.exe`]]) {
+  for (const [from, name] of [[path.join(place, 'bundle/nsis', `DriveScope_${version}_x64-setup.exe`), `DriveScope-${version}-Setup.exe`], [exe, `DriveScope-${version}-Portable.exe`]]) {
     await fs.copyFile(from, path.join(out, name));
     console.log(`release/${name}: ${((await fs.stat(path.join(out, name))).size / 1e6).toFixed(2)} MB`);
   }

@@ -34,8 +34,8 @@ setup program from 112 MB to 1.9 MB (1.7.0).
 ## 8. A native window, drawn by Slint
 The program draws its own window, so no browser processes run beside it. In a measurement on one
 computer an idle window took 15.8 MB of memory, against 101 MB for 1.7.0 with WebView2. The setup
-program is larger for it, about 3.6 MB. The WebView2 edition stays in `crates/drivescope-tauri` until
-the native one is released.
+program is larger for it, about 3.6 MB. It is the released program from 1.8.0 on. The WebView2
+edition stays in `crates/drivescope-tauri`, because both share the file rules.
 
 ## 9. The file rules are shared, not copied
 Both editions compile the same Rust files for everything that touches the disk. Copying them would
@@ -48,3 +48,8 @@ look had more contrast than a window full of lists needs.
 ## 11. Apache-2.0
 Anyone may use the code, also in closed programs. Code from projects under the GPL or AGPL is
 therefore not taken in.
+
+## 12. Updates are offered, not forced
+DriveScope asks GitHub which version is the latest and says so. It downloads and installs only after a
+click, and the question can be turned off. It uses the HTTP client of Windows, so no network library is
+built in, and there is no update server to run.

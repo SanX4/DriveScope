@@ -280,6 +280,8 @@ pub struct Window {
     pub still: Cell<bool>,
     pub palette: RefCell<crate::chart::Palette>,
     pub zoom: Cell<f32>,
+    pub update: RefCell<crate::news::Update>,
+    pub update_timer: Timer,
 }
 thread_local!(static WINDOW: RefCell<Option<Rc<Window>>> = const { RefCell::new(None) });
 
@@ -359,6 +361,7 @@ impl Window {
         let w = Rc::new(Window {
             ui: ui.as_weak(), view: RefCell::default(), shelf: RefCell::default(), prefs: Cell::default(), opened: Cell::new(false), models: Models::default(), app, timer: Timer::default(), clear_timer: Timer::default(),
             look_file, frames: Cell::default(), drawn: Cell::default(), still: Cell::new(!system::animations_on()), palette: RefCell::default(), zoom: Cell::new(1.0),
+            update: RefCell::default(), update_timer: Timer::default(),
         });
         w.models.show(ui);
         WINDOW.with(|a| *a.borrow_mut() = Some(w.clone()));
@@ -981,6 +984,7 @@ impl Window {
 
     // ---------- how the window looks ----------
     pub fn start(self: &Rc<Self>) {
+        let (seen, known) = self.last_used();
         let file = self.app.data_dir.join("view-settings.json");
         if let Ok(p) = settings::load(&file) {
             let mut v = self.view.borrow_mut();
@@ -996,10 +1000,14 @@ impl Window {
         self.show();
         self.refresh();
         self.work(|app| Ok(history::enabled(app)), |w, on| w.ui().set_remember(on.unwrap_or(true)));
+        if seen.as_deref() != Some(crate::update::NOW) {
+            self.save_view();
+        }
+        self.start_updates(seen.as_deref(), known);
     }
     pub fn save_view(self: &Rc<Self>) {
         let v = self.view.borrow();
-        let mut all = json!({"map": if v.sunburst { "sunburst" } else { "treemap" }, "rings": v.rings, "mode": if v.full { "full" } else { "quick" }});
+        let mut all = json!({"map": if v.sunburst { "sunburst" } else { "treemap" }, "rings": v.rings, "mode": if v.full { "full" } else { "quick" }, "version": crate::update::NOW});
         self.prefs.get().write(&mut all);
         self.look_file.save(all.to_string());
     }
@@ -1019,13 +1027,15 @@ impl Window {
         s.set_after(p.after as i32);
         s.set_calm(p.calm);
         s.set_tint(p.tint as i32);
+        ui.global::<crate::Updates>().set_auto(p.updates);
         s.set_size(format!("{}%", (self.zoom.get() * 100.0).round()).into());
         s.set_larger(self.zoom.get() < 1.99);
         s.set_smaller(self.zoom.get() > 0.76);
     }
-    /// The look and behaviour as they come. What is kept about drives (exclusions, history) is left alone.
+    /// The look and behaviour as they come. What is kept about drives (exclusions, history), and whether DriveScope may ask for
+    /// new versions, is left alone.
     pub fn default_prefs(self: &Rc<Self>) {
-        self.prefer(|p| *p = Prefs { drive: p.drive, ..Prefs::default() });
+        self.prefer(|p| *p = Prefs { drive: p.drive, updates: p.updates, ..Prefs::default() });
         self.view.borrow_mut().full = true;
         self.set_sunburst(true);
         self.set_rings(3);

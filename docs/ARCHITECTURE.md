@@ -14,7 +14,7 @@ drivescope-app   ──► drivescope-scan
 |---|---|
 | `crates/drivescope-app` | The program: a native window, drawn by [Slint](https://slint.dev) |
 | `crates/drivescope-scan` | The scan engine. It lists folders and knows nothing of windows. It also builds as a command-line program, for the tests |
-| `crates/drivescope-tauri` | The WebView2 edition, released as 1.7.0: the same rules behind a page in JavaScript (`ui/`). It has its own `Cargo.lock` and is not part of the workspace |
+| `crates/drivescope-tauri` | The WebView2 edition, last released as 1.7.0: the same rules behind a page in JavaScript (`ui/`). It has its own `Cargo.lock` and is not part of the workspace |
 | `vendor/parley_engine` | Text layout without 3 MB of word dictionaries; see its [`CHANGES.md`](../vendor/parley_engine/CHANGES.md) |
 | `installer/` | The scripts that make and test the downloads |
 | `test/` | Node.js tests of the engine and the page, the recorded answers both editions must give, and tools |
@@ -30,6 +30,17 @@ drivescope-app   ──► drivescope-scan
 - The map is drawn into a picture with tiny-skia. `src/morph.rs` matches every arc of the sunburst to itself in the next layout and carries it there. The window asks for one picture per frame it shows, and for none while the map is still.
 - Settings about the look, and the map's style and rings, are in `view-settings.json` beside the other stored files.
 
+## Updates
+
+`src/update.rs` finds and installs new versions, and `src/news.rs` with `ui/news.slint` shows them. It uses WinHTTP, the HTTP client that is part of Windows.
+
+- When the window opens, and every 12 hours while it stays open, it reads `api.github.com/repos/SanX4/DriveScope/releases/latest`. GitHub sees the computer's internet address and "DriveScope" with its version number, as with any request. **Look for new versions** in Settings turns this off.
+- A release is offered when its version is higher and it holds the file of this edition: `DriveScope-<version>-Setup.exe` when `uninstall.exe` lies beside the program, `-Portable.exe` otherwise. The address must be the one that belongs to that release, and GitHub must give a size and a SHA-256.
+- Nothing is downloaded before the person presses **Update now**. A file with another size or checksum is thrown away. The checksum comes from GitHub too, so it guards against a damaged or swapped download, not against somebody who controls the project's GitHub account.
+- **Installed:** the setup program is saved in `%APPDATA%\DriveScope\update` and started with `/P /R /UPDATE`. DriveScope closes, setup waits up to 30 seconds for that, installs with a progress window and opens the new version.
+- **Portable:** the running file is renamed to `.old`, the new one takes its name and starts, and waits for the old one to end. If that fails, the old file gets its name back.
+- The next start removes what is left. It compares its version with the one in `view-settings.json` and shows what `CHANGELOG.md`, which is built into the program, says about the versions in between.
+
 ## The WebView2 edition
 
 - `ui/` is plain HTML, CSS and JavaScript. `ui/bridge.js` provides `window.driveScope`, the only way the page reaches the rest of the app.
@@ -42,6 +53,7 @@ drivescope-app   ──► drivescope-scan
 - **Scanning opens folders only.** It never opens a file for its data and never writes. `test/native-contract.test.js` checks the engine's source for calls that could.
 - **Only the Recycle Bin.** Files move there after a confirmation and a fresh check, and in no other way.
 - **Every path comes from the current scan.** Nothing acts on a path that a scan did not produce.
+- **One reason to go online.** `src/update.rs` is the only code that uses the network, and it sends nothing about the person, the drives or the files.
 - **A bound is shown as a bound.** Estimates, partial totals and lower limits are labelled.
 - **Stored files keep their format.** Both editions read the same settings, history and cleanup log.
 
@@ -161,15 +173,15 @@ The tab removes nothing and runs no command. **Copy** puts the command shown on 
 
 ## Installer
 
-- The setup program (NSIS, built by Tauri's bundler with `installer/hooks.nsh`) installs for your Windows account, into `%LOCALAPPDATA%\DriveScope` unless you choose another folder. It adds a Start menu entry, offers a desktop shortcut and can start DriveScope when it finishes. `/S` installs silently and `/NS` creates no shortcuts.
-- The native edition works offline and needs nothing else. The WebView2 edition needs the WebView2 runtime, which is part of Windows 11 and of updated Windows 10; its setup program downloads it from Microsoft if it is missing.
+- The setup program (NSIS, built by Tauri's bundler with `installer/hooks.nsh`) installs for your Windows account, into `%LOCALAPPDATA%\DriveScope` unless you choose another folder. It adds a Start menu entry, offers a desktop shortcut and can start DriveScope when it finishes. `/S` installs silently, `/NS` creates no shortcuts, and `/P /R /UPDATE` is how DriveScope updates itself.
+- The native edition needs nothing else, and works offline apart from looking for updates. The WebView2 edition needs the WebView2 runtime, which is part of Windows 11 and of updated Windows 10; its setup program downloads it from Microsoft if it is missing.
 - Both editions have the same identity in Windows, so one replaces the other.
 - It refuses a folder that holds other files and is not an existing DriveScope.
 - An installed DriveScope 1.6.1 or earlier is removed with its own uninstaller first. App data is kept.
 - Uninstalling removes only the files it installed, keeps anything else in the folder, and keeps the app data.
 - Setup and uninstall stop if DriveScope is running and ask you to close it. They never close it for you.
 - The portable file is the same program, run from anywhere.
-- Builds are not code-signed, and there are no automatic updates.
+- Builds are not code-signed.
 
 ## Development and tests
 

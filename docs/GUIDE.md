@@ -1,8 +1,8 @@
 # DriveScope guide
 
-This guide describes the native window. Version 1.7.0, the latest release, has the same main pages with a different look, and its settings are under **Scan scope & exclusions**.
+This guide describes DriveScope 1.8.0. Version 1.7.0 has the same main pages with a different look, and its settings are under **Scan scope & exclusions**.
 
-Downloads are in the [README](../README.md#download). Close DriveScope before you update or uninstall it, and uninstall it from **Installed apps** in Windows; your settings and scan history stay on the PC.
+Downloads are in the [README](../README.md#download). Close DriveScope before you run a downloaded setup or uninstall it, and uninstall it from **Installed apps** in Windows; your settings and scan history stay on the PC.
 
 ## 1. Pick a drive and scan it
 
@@ -68,6 +68,15 @@ Open them with the **Settings** button or **Ctrl+comma**.
 - **Scanning:** what to scan, how much of it, the folders to leave out, and whether to scan as soon as DriveScope opens.
 - **Look:** the accent colour, the size of everything, less movement, and the style of the map.
 - **History and data:** scan history, the cleanup log and the folder where DriveScope keeps its files. Everything stays on this computer.
+- **Updates:** whether DriveScope looks for new versions, a button to look now, and what this version brought.
+
+## Updates
+
+DriveScope asks GitHub for its latest version when it opens. When there is a newer one, a note appears at the bottom of the side panel. Click the note to read what the new version brings, or press **Update now** in it. DriveScope downloads the new version, checks it, closes, updates itself and opens again with a list of what is new.
+
+It never installs in the middle of a scan or a cleanup: press **Restart** when the work is done. The results on screen need a new scan afterwards; settings, scan history and the cleanup log stay. The portable file replaces itself where it lies and keeps its name.
+
+To stop DriveScope from asking, turn off **Look for new versions** in **Settings > Updates**. **Check now** still works.
 
 ## Shortcuts
 

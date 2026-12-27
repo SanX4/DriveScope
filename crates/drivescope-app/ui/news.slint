@@ -1,0 +1,101 @@
+// A new version of DriveScope: the note in the side panel, the way to get it, and the list of what it brings.
+import { T, Button, Meter, Card, Heading, Note, Icon } from "widgets.slint";
+
+export struct NewsLine { head: bool, way: int, title: string, text: string }
+export global Updates {
+    // 0 none, 1 there is one, 2 it is being fetched, 3 it is here and waits, 4 something went wrong
+    in property <int> stage;
+    in property <string> version; in property <string> size; in property <float> part; in property <string> problem;
+    in property <[NewsLine]> offer; in property <[NewsLine]> news;
+    in-out property <bool> open; in-out property <bool> news-open;
+    in property <bool> auto: true; in property <bool> checking; in property <string> answer: "Looks for a newer one on GitHub.";
+    callback check(); callback go(); callback page(); callback show-news(); callback set-auto(bool);
+}
+
+// The note rises into the side panel and opens the sheet below.
+export component UpdateNote inherits Rectangle {
+    property <bool> up;
+    Timer { interval: 30ms; running: !root.up; triggered => { root.up = true; } }
+    height: root.up ? body.preferred-height + 8px : 0px; clip: true;
+    animate height { duration: T.slow; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    accessible-role: region; accessible-label: "DriveScope " + Updates.version + " is available";
+    Rectangle {
+        y: 0; height: body.preferred-height; border-radius: T.r-card; border-width: T.edge; border-color: T.line; opacity: root.up ? 1 : 0;
+        background: open.has-hover ? T.accent-soft-over : T.accent-soft;
+        animate background { duration: T.quick; easing: ease-out; }
+        animate opacity { duration: T.slow; easing: ease-out; }
+        open := TouchArea { mouse-cursor: pointer; clicked => { Updates.open = true; } }
+        body := VerticalLayout {
+            padding: 14px; spacing: 10px;
+            VerticalLayout {
+                spacing: 3px;
+                Text { text: Updates.stage == 4 ? "The update did not work" : "New version " + Updates.version; color: T.accent-text; font-size: T.strong-line; font-weight: T.semibold; wrap: word-wrap; }
+                Text { text: Updates.stage == 2 ? "Downloading… " + round(Updates.part * 100) + "%" : Updates.stage == 3 ? "Ready to install" : Updates.stage == 4 ? "Open it to see why." : "See what it brings."; color: T.accent-text; opacity: 0.8; font-size: T.small; wrap: word-wrap; }
+            }
+            if Updates.stage == 2: Meter { share: Updates.part; }
+            if Updates.stage != 2: Button { primary: true; text: Updates.stage == 1 ? "Update now" : Updates.stage == 3 ? "Restart" : "Details"; clicked => { Updates.open = true; if Updates.stage != 4 { Updates.go(); } } }
+        }
+    }
+}
+
+// What there is to do about it.
+export component UpdateSteps inherits Card {
+    in property <bool> busy;
+    callback later();
+    Text {
+        text: Updates.stage == 4 ? Updates.problem
+            : Updates.stage == 3 ? (root.busy ? "The new version is here. It is installed when the work in the window is done and you press Restart." : "Installing. DriveScope closes and opens again…")
+            : Updates.stage == 2 ? "Downloading " + Updates.size + " from GitHub… " + round(Updates.part * 100) + "%"
+            : "A download of " + Updates.size + " from GitHub. DriveScope then closes, updates itself and opens again. Your settings and scan history stay; the results on screen need a new scan.";
+        color: Updates.stage == 4 ? T.warn : T.text; font-size: T.body; wrap: word-wrap; accessible-role: text;
+    }
+    if Updates.stage == 2 || Updates.stage == 3: Meter { height: 6px; share: Updates.stage == 3 ? 1 : Updates.part; }
+    if Updates.stage != 2: HorizontalLayout {
+        spacing: 8px; alignment: end;
+        if Updates.stage == 4: Button { on-sheet: true; quiet: true; text: "Open the download page"; clicked => { Updates.page(); } }
+        if Updates.stage != 4: Button { on-sheet: true; quiet: true; text: "Later"; clicked => { root.later(); } }
+        Button { on-sheet: true; primary: true; enabled: Updates.stage != 3 || !root.busy; text: Updates.stage == 3 ? "Restart" : Updates.stage == 4 ? "Try again" : "Update now"; clicked => { Updates.go(); } }
+    }
+}
+
+// Added, changed and fixed, one line after the other. After an update the logo and the version stand above.
+export component News inherits VerticalLayout {
+    in property <[NewsLine]> lines;
+    in property <string> version;
+    property <bool> up;
+    property <duration> beat: T.still ? 0ms : 45ms;
+    property <duration> rise: T.still ? 0ms : 520ms;
+    // Only after everything stands in its first place is there a way to move.
+    Timer { interval: 30ms; running: !root.up; triggered => { root.up = true; } }
+    spacing: 14px;
+    if root.version != "": Rectangle {
+        height: 76px;
+        Image {
+            property <length> size: root.up ? 60px : 30px;
+            x: 30px - self.size / 2; y: 38px - self.size / 2; width: self.size; height: self.size; source: @image-url("mark.svg"); opacity: root.up ? 1 : 0; accessible-role: none;
+            animate size { duration: root.rise; easing: ease-out-back; }
+            animate opacity { duration: T.glide; }
+        }
+        VerticalLayout {
+            x: root.up ? 78px : 100px; width: parent.width - 78px; alignment: center; spacing: 4px; opacity: root.up ? 1 : 0;
+            animate x, opacity { delay: 2 * root.beat; duration: root.rise; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+            Text { text: "DriveScope " + root.version; color: T.text; font-size: T.title; font-weight: T.semibold; overflow: elide; }
+            Text { text: "What was added, changed and fixed."; color: T.dim; font-size: T.body; overflow: elide; }
+        }
+    }
+    for l[i] in root.lines: Rectangle {
+        property <duration> wait: (min(i, 14) + 4) * root.beat;
+        property <color> colour: l.way == 0 ? T.freed : l.way == 1 ? T.accent : T.warn;
+        height: line.preferred-height;
+        line := HorizontalLayout {
+            y: root.up ? 0px : 22px; width: 100%; opacity: root.up ? 1 : 0; spacing: 12px; padding-top: l.head && i > 0 ? 8px : 0px;
+            animate y, opacity { delay: wait; duration: root.rise; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+            if !l.head: VerticalLayout { width: 8px; padding-top: 6px; alignment: start; Rectangle { width: 8px; height: 8px; border-radius: 4px; background: colour; } }
+            VerticalLayout {
+                spacing: 3px; horizontal-stretch: 1;
+                Text { text: l.title; color: l.head ? colour : T.text; font-size: l.head ? T.heading : T.strong-line; font-weight: l.head ? T.semibold : T.medium; wrap: word-wrap; accessible-role: text; }
+                if l.text != "": Text { text: l.text; color: T.dim; font-size: T.body; wrap: word-wrap; }
+            }
+        }
+    }
+}

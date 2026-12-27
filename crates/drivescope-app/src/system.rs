@@ -94,14 +94,21 @@ const MARK: &str = "DriveScope.Main";
 pub fn mark(hwnd: HWND) {
     unsafe { SetPropW(hwnd, wide(MARK).as_ptr(), 1 as HANDLE) };
 }
-/// False when another copy is already running for this user; its window is then brought forward.
+/// False when another copy is already running for this user; its window is then brought forward. After an update the other
+/// copy is the old one on its way out, so it is `waited` for first.
 #[cfg_attr(feature = "verify-hooks", allow(dead_code))]
-pub fn only_copy() -> bool {
+pub fn only_copy(waited: bool) -> bool {
     use windows_sys::Win32::System::Threading::CreateMutexW;
     // Kept until the program ends.
-    let made = unsafe { CreateMutexW(std::ptr::null(), 0, wide("Local\\DriveScope.Native").as_ptr()) };
-    if made.is_null() || unsafe { GetLastError() } != ERROR_ALREADY_EXISTS {
-        return true;
+    for _ in 0..if waited { 150 } else { 1 } {
+        let made = unsafe { CreateMutexW(std::ptr::null(), 0, wide("Local\\DriveScope.Native").as_ptr()) };
+        if made.is_null() || unsafe { GetLastError() } != ERROR_ALREADY_EXISTS {
+            return true;
+        }
+        if waited {
+            unsafe { CloseHandle(made) };
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
     }
     unsafe extern "system" fn look(hwnd: HWND, _: LPARAM) -> BOOL {
         if GetPropW(hwnd, wide(MARK).as_ptr()).is_null() {

@@ -77,6 +77,8 @@ $app = $null; $filming = $false; $any = 'Button|TabItem|RadioButton|ListItem|Che
 $FilmSteps = @(@('Users*', 'Button', 900), @($Demo, 'Button', 500), @('Treemap', $any, 900), @('Overview', 'TabItem', 1900), @('Files*', 'TabItem', 900), @('Select Laptop 2026-08.zip*', $any, 100), @('Select Album.zip*', $any, 1000), @('Explained*', 'TabItem', 700), @('*Docker disk*', $any, 1800))
 try {
   New-Item -ItemType Directory $data | Out-Null
+  # This version was used before, so the list of what is new stays away.
+  [IO.File]::WriteAllText("$data\view-settings.json", '{"version":"' + (Get-Content -Raw "$root\package.json" | ConvertFrom-Json).version + '"}')
   $old = @{
     'Videos\Holiday 2026\Harbour at night.mp4' = 18.4, 210; 'Videos\Holiday 2026\Coast drive.mp4' = 14.2, 209; 'Videos\Holiday 2026\Old town walk.mov' = 9.6, 208
     'Videos\Screen recordings\Demo take 2.mkv' = 7.8, 40; 'Videos\Screen recordings\Demo take 3.mkv' = 11.3, 39; 'Videos\Family\Birthday.mp4' = 6.1, 420

@@ -16,6 +16,19 @@
 !macroend
 
 !macro NSIS_HOOK_PREINSTALL
+  ; DriveScope starts its own update and closes, so give it up to 30 seconds to be gone.
+  ${If} $UpdateMode = 1
+    StrCpy $R2 0
+    ${Do}
+      nsis_tauri_utils::FindProcessCurrentUser "DriveScope.exe"
+      Pop $R0
+      ${If} $R0 <> 0
+        ${ExitDo}
+      ${EndIf}
+      Sleep 250
+      IntOp $R2 $R2 + 1
+    ${LoopUntil} $R2 >= 120
+  ${EndIf}
   !insertmacro DRIVESCOPE_REFUSE_IF_RUNNING
 
   ; An earlier Electron version is removed by its own uninstaller first, so two copies never sit side by side.

@@ -19,7 +19,7 @@ const {version} = require('../package.json');
   if ((await fs.readFile(exe)).includes('VCRUNTIME140')) throw new Error('DriveScope.exe imports VCRUNTIME140.dll; build it with the static C runtime (see .cargo/config.toml).');
   const out = path.join(root, 'release');
   await fs.mkdir(out, {recursive: true});
-  const files = [[path.join(release, 'bundle/nsis', `DriveScope_${version}_x64-setup.exe`), `DriveScope-${version}-Setup.exe`], [exe, `DriveScope-${version}-Portable.exe`]];
+  const files = [[path.join(release, 'bundle/nsis', `DriveScope_${version}_x64-setup.exe`), `DriveScope-${version}-WebView2-Setup.exe`], [exe, `DriveScope-${version}-WebView2-Portable.exe`]];
   for (const [from, name] of files) {
     await fs.copyFile(from, path.join(out, name));
     const {size} = await fs.stat(path.join(out, name));

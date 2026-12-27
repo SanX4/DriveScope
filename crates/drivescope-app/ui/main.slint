@@ -4,6 +4,8 @@ import { T, Focusing, Info, Icon, Ring, Island, Meter, Button, IconButton, InfoB
 import { Lists, Overview, Explained, Fact, Facts } from "views.slint";
 export { T, Focusing, Crumb }
 import { HistoryView, TypeLine, ChangeLine, PastLine, Line, FindingLine } from "views.slint";
+import { Updates, NewsLine, News, UpdateNote, UpdateSteps } from "news.slint";
+export { Updates, NewsLine }
 // What each view shows, set from Rust.
 export global FactsOfScan {
     in property <string> free: "—"; in property <string> free-about; in property <float> used;
@@ -326,7 +328,7 @@ export component Main inherits Window {
     in-out property <int> tab-focus: -1;
     function move-tab(by: int) { root.tab-focus = by < -1 ? 0 : by > 1 ? 6 : mod(root.tab + by + 7, 7); root.set-tab(root.tab-focus); }
 
-    property <bool> any-sheet: root.options-open || root.about-open || root.result-open || Info.topic > 0;
+    property <bool> any-sheet: root.options-open || root.about-open || root.result-open || Info.topic > 0 || Updates.open || Updates.news-open;
     changed any-sheet => { Focusing.sheet = root.any-sheet; }
 
     forward-focus: all;
@@ -375,6 +377,7 @@ export component Main inherits Window {
                         }
                     }
                     Rectangle { vertical-stretch: 1; }
+                    if Updates.stage > 0: UpdateNote { }
                     HorizontalLayout {
                         padding-left: 14px; padding-right: 8px; padding-bottom: 6px; spacing: 9px;
                         VerticalLayout { alignment: center; Icon { width: 16px; height: 16px; source: @image-url("icons/shield.svg"); colour: T.faint; } }
@@ -396,6 +399,7 @@ export component Main inherits Window {
                             Rectangle { }
                         }
                     }
+                    if Updates.stage > 0: Button { text: "Update"; spoken: "DriveScope " + Updates.version + " is available"; clicked => { Updates.open = true; } }
                     Button { text: "About"; quiet: true; spoken: "About DriveScope"; clicked => { root.about-open = true; } }
                 }
                 Rectangle {
@@ -618,6 +622,7 @@ export component Main inherits Window {
                     Page { text: "Scanning"; icon: @image-url("icons/search.svg"); on: root.page == 0; clicked => { root.page = 0; } }
                     Page { text: "Look"; icon: @image-url("icons/look.svg"); on: root.page == 1; clicked => { root.page = 1; } }
                     Page { text: "History and data"; icon: @image-url("icons/history.svg"); on: root.page == 2; clicked => { root.page = 2; } }
+                    Page { text: "Updates"; icon: @image-url("icons/refresh.svg"); on: root.page == 3; clicked => { root.page = 3; } }
                 }
                 VerticalLayout {
                     horizontal-stretch: 1; spacing: 12px; alignment: start; min-height: root.tiny ? 0px : 384px;
@@ -712,6 +717,18 @@ export component Main inherits Window {
                             Button { on-sheet: true; text: "Open"; spoken: "Open data folder"; clicked => { Settings.open-data(); } }
                         }
                     }
+                    if root.page == 3 || root.tiny: Card {
+                        Toggle { text: "Look for new versions"; about: "Asks GitHub for the latest version when DriveScope opens. Nothing about you, your drives or your files is sent. A new version is fetched only when you say so."; checked: Updates.auto; toggled(on) => { Updates.set-auto(on); } }
+                        Setting {
+                            text: "Version " + root.version; about: Updates.answer;
+                            if Updates.stage == 0: Button { on-sheet: true; text: "Check now"; spoken: "Check for a new version now"; enabled: !Updates.checking; clicked => { Updates.check(); } }
+                            if Updates.stage > 0: Button { on-sheet: true; primary: true; text: "See the update"; clicked => { root.options-open = false; Updates.open = true; } }
+                        }
+                        Setting {
+                            text: "What's new"; about: "What this version added, changed and fixed.";
+                            Button { on-sheet: true; text: "Show"; spoken: "Show what's new"; clicked => { root.options-open = false; Updates.show-news(); } }
+                        }
+                    }
                 }
             }
         }
@@ -743,12 +760,23 @@ export component Main inherits Window {
             }
             VerticalLayout {
                 spacing: 10px;
-                Text { text: "Shows what uses the space on a drive. Everything stays on this computer: no uploads, no telemetry, and file contents are never read. The only change it can make is moving files you select to the Recycle Bin, after you confirm."; color: T.dim; font-size: T.body; wrap: word-wrap; }
+                Text { text: "Shows what uses the space on a drive. Everything stays on this computer: no uploads, no telemetry, and file contents are never read. The only change it can make is moving files you select to the Recycle Bin, after you confirm.\n\nIt goes online only to look for a new version. Settings can turn that off."; color: T.dim; font-size: T.body; wrap: word-wrap; }
                 Note { text: "Scans one drive at a time; links and items that cannot be read are skipped. Zoom with Ctrl and +, − or 0."; }
             }
             HorizontalLayout { alignment: center; AboutSlint { } }
             HorizontalLayout { alignment: center; Button { on-sheet: true; text: root.licences-open ? "Hide licences" : "Licences of the parts used"; clicked => { root.licences-open = !root.licences-open; } } }
             if root.licences-open: Note { text: root.licences; }
+        }
+        if Updates.open: Sheet {
+            title: "DriveScope " + Updates.version; wide: 560px;
+            close => { Updates.open = false; all.focus(); }
+            UpdateSteps { busy: root.busy; later => { Updates.open = false; all.focus(); } }
+            News { lines: Updates.offer; }
+        }
+        if Updates.news-open: Sheet {
+            title: "What's new"; wide: 600px;
+            close => { Updates.news-open = false; all.focus(); }
+            News { lines: Updates.news; version: root.version; }
         }
         if root.result-open: Sheet {
             title: root.result-title;
