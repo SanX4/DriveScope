@@ -6,8 +6,11 @@ mod support;
 use serde_json::json;
 use std::path::Path;
 use std::process::Command;
+use std::sync::Mutex;
 use support::*;
 
+/// The part of Windows that writes disc images cannot always start twice at once.
+static WRITER: Mutex<()> = Mutex::new(());
 const FILES: &[(&str, usize)] = &[("a.txt", 1234), ("sub/b.bin", 5000), ("sub/deep/c.bin", 70000)];
 
 fn powershell(args: &[&str]) -> String {
@@ -36,7 +39,9 @@ fn disc(systems: &str) {
     std::fs::create_dir(f.at("source")).unwrap();
     fill(&f.at("source"), FILES);
     let iso = f.text("volume.iso");
+    let turn = WRITER.lock().unwrap_or_else(|e| e.into_inner());
     powershell(&["-File", concat!(env!("CARGO_MANIFEST_DIR"), "/tests/make-iso.ps1"), "-Source", &f.text("source"), "-Iso", &iso, "-FileSystems", systems, "-Label", "DSTEST"]);
+    drop(turn);
     let _off = Mounted(iso.clone());
     let root = drive(&powershell(&["-Command", &format!("Mount-DiskImage -ImagePath '{iso}' | Out-Null; (Get-DiskImage -ImagePath '{iso}' | Get-Volume).DriveLetter")]));
     let m = scan(&root, json!({}));
