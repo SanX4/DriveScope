@@ -7,6 +7,10 @@ Downloads start with 1.6.0. Versions 1.4.0 and 1.5.0 are tags in the source only
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-27
+
+DriveScope can now answer an AI assistant. The window, the scan and the Recycle Bin rules are unchanged.
+
 ### Added
 
 - **Ask your AI assistant.** Assistants that speak MCP, such as Claude, can use DriveScope to scan a drive or folder and
@@ -353,7 +357,8 @@ Minor release: new capabilities, no breaking changes, installs over 1.3.1.
   `Cargo.toml`).
 - The installer test scripts read the version from `package.json` instead of hard-coding it.
 
-[Unreleased]: https://github.com/SanX4/DriveScope/compare/v1.8.0...main
+[Unreleased]: https://github.com/SanX4/DriveScope/compare/v1.8.1...main
+[1.8.1]: https://github.com/SanX4/DriveScope/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/SanX4/DriveScope/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/SanX4/DriveScope/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/SanX4/DriveScope/compare/v1.6.0...v1.6.1

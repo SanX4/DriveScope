@@ -6,8 +6,7 @@ It works with assistants that can start a program on your PC through the [Model 
 
 **The assistant can only look.** DriveScope gives it no way to delete, move or change a file. Some assistants have other tools that can, such as a terminal; those ask you by their own rules.
 
-> [!NOTE]
-> This is newer than DriveScope 1.8.0. Until the next release you need a program [built from source](../README.md#build-from-source).
+It needs DriveScope 1.8.1 or newer.
 
 ## What the assistant gets to see
 

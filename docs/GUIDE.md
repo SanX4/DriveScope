@@ -1,6 +1,6 @@
 # DriveScope guide
 
-This guide describes DriveScope 1.8.0. Version 1.7.0 has the same main pages with a different look, and its settings are under **Scan scope & exclusions**.
+This guide describes DriveScope 1.8.1. Version 1.7.0 has the same main pages with a different look, and its settings are under **Scan scope & exclusions**.
 
 Downloads are in the [README](../README.md#download). Close DriveScope before you run a downloaded setup or uninstall it, and uninstall it from **Installed apps** in Windows; your settings and scan history stay on the PC.
 
@@ -59,7 +59,7 @@ Moving files to the Recycle Bin does not free space yet. Empty the bin in Window
 
 ## Ask an AI assistant
 
-An assistant such as Claude can scan with DriveScope and explain the results to you. It can only look. [AI.md](AI.md) says how to connect one and what it gets to see. This is newer than 1.8.0.
+An assistant such as Claude can scan with DriveScope and explain the results to you. It can only look. [AI.md](AI.md) says how to connect one and what it gets to see. It needs 1.8.1 or newer.
 
 ## Export
 

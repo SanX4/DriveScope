@@ -143,7 +143,7 @@
 
 ### 🤖 Ask your AI assistant
 
-"Check drive C and tell me what I can clean up." DriveScope is also an [MCP](https://modelcontextprotocol.io) server, so assistants such as Claude can scan with it, look into folders, see which programs you have not opened for long, and explain what can go. It only lets them look: there is no tool that deletes, moves or changes anything. [Set it up](docs/AI.md) (newer than 1.8.0; in the next release).
+"Check drive C and tell me what I can clean up." DriveScope is also an [MCP](https://modelcontextprotocol.io) server, so assistants such as Claude can scan with it, look into folders, see which programs you have not opened for long, and explain what can go. It only lets them look: there is no tool that deletes, moves or changes anything. [Set it up](docs/AI.md).
 
 <br>
 
