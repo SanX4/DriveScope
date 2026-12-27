@@ -391,6 +391,12 @@ pub fn clear(app: &App, key: &str) -> Result<usize, String> {
     })
 }
 
+/// The remembered scans of a drive, newest first. Only reads.
+pub fn past(app: &App, drive: &crate::drives::Drive) -> Vec<Entry> {
+    let _one = FILE.lock().unwrap_or_else(|e| e.into_inner());
+    load(app).ok().and_then(|(mut s, _)| s.volumes.remove(&crate::settings::key(drive))).map_or(vec![], |v| v.entries)
+}
+
 /// What the window shows about history after a scan.
 pub struct Overview {
     /// The scan that just finished; None when it could not be summarized (or remembering is off).

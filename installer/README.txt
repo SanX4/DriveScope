@@ -12,6 +12,10 @@ WHAT IT DOES WITH YOUR FILES
   Nothing is uploaded. There is no account and no telemetry. DriveScope goes
   online only to ask GitHub for its latest version (Settings > Updates).
 
+AI ASSISTANTS
+  DriveScope.exe --mcp lets an AI assistant look at your drives, and only look.
+  How to connect one: https://github.com/SanX4/DriveScope/blob/main/docs/AI.md
+
 WHERE IT KEEPS THINGS
   Settings, scan history and the cleanup log are in %APPDATA%\DriveScope.
   They contain folder names. Uninstalling leaves them there: delete the folder

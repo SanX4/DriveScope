@@ -58,3 +58,9 @@ built in, and there is no update server to run.
 Setup is one script, `installer/DriveScope.nsi`, instead of a bundler's template. It asks where to install,
 says why a folder will not do, never closes a running DriveScope, and leaves files alone that it did not
 put there.
+
+## 14. An assistant may look, not touch
+AI assistants get the same results as the window, through a server in the same program, so there is
+nothing more to install and one set of rules. It has no tool that changes a file, not even one that asks
+first: a person decides in DriveScope's window, where the checks before recycling are. It is written by
+hand on standard input and output, because what it needs of the protocol is small and a library is not.

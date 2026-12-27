@@ -10,6 +10,7 @@ How DriveScope is put together, and the exact behaviour behind each part. For in
 | `crates/drivescope-scan` | The scan engine. It lists folders and knows nothing of windows |
 | `vendor/parley_engine` | Text layout without 3 MB of word dictionaries; see its [`CHANGES.md`](../vendor/parley_engine/CHANGES.md) |
 | `installer/` | The setup program, and the scripts that build and test the downloads |
+| `skills/` | What AI assistants are told about using DriveScope |
 | `test/` | Scripts that use the real window: checks, rough handling and the pictures of the README |
 | `brand/` | The logo kit |
 
@@ -35,10 +36,21 @@ How DriveScope is put together, and the exact behaviour behind each part. For in
 - **Portable:** the running file is renamed to `.old`, the new one takes its name and starts, and waits for the old one to end. If that fails, the old file gets its name back.
 - The next start removes what is left. It compares its version with the one in `view-settings.json` and shows what `CHANGELOG.md`, which is built into the program, says about the versions in between.
 
+## AI assistants
+
+`DriveScope.exe --mcp` runs `src/agent.rs` instead of the window: a [Model Context Protocol](https://modelcontextprotocol.io) server on standard input and output, one JSON message a line. [AI.md](AI.md) says how to use it.
+
+- It uses the same scan, explainer, protected places, application list and exclusions as the window. It reads the scan history to say what changed, and writes nothing: no history, no settings, no log. A test checks its source for calls that could.
+- One scan runs at a time and the last finished one is kept. A tool call that takes 40 seconds answers "running", and the next call goes on waiting, because assistants give up on slow tools. A cancelled request stops the scan.
+- Paths are checked against the local drives Windows lists, and the other tools answer only about places inside the scan.
+- When a program was last opened comes from Windows' `UserAssist` record in the registry (`src/usage.rs`). It is matched by install folder, Store package name or shortcut name.
+- Any number of these can run beside the window. Because they would keep the program file from being replaced, setup, the uninstaller and updates signal the event `Local\DriveScope.Agents`, and they end.
+
 ## Things that must stay true
 
 - **Scanning opens folders only.** It never opens a file for its data and never writes. `crates/drivescope-scan/tests/contract.rs` checks the engine's source for calls that could.
 - **Only the Recycle Bin.** Files move there after a confirmation and a fresh check, and in no other way.
+- **Assistants only look.** `src/agent.rs` can change nothing on the disk.
 - **Every path comes from the current scan.** Nothing acts on a path that a scan did not produce.
 - **One reason to go online.** `src/update.rs` is the only code that uses the network, and it sends nothing about the person, the drives or the files.
 - **A bound is shown as a bound.** Estimates, partial totals and lower limits are labelled.
@@ -168,7 +180,7 @@ The tab removes nothing and runs no command. **Copy** puts the command shown on 
 - Version 1.7.0 is replaced in place.
 - An installed DriveScope 1.6.1 or earlier is removed with its own uninstaller first. App data is kept.
 - Uninstalling removes only the files it installed, keeps anything else in the folder, and keeps the app data.
-- Setup and uninstall stop if DriveScope is running and ask you to close it. They never close it for you.
+- Setup and uninstall stop if DriveScope is running and ask you to close it. They never close it for you. Copies that serve an AI assistant have no window and nothing to lose, so they are ended.
 - The portable file is the same program, run from anywhere.
 - Builds are not code-signed.
 
@@ -176,7 +188,7 @@ The tab removes nothing and runs no command. **Copy** puts the command shown on 
 
 The build commands are in the [README](../README.md#build-from-source).
 
-- `cargo test --workspace` covers the engine on real folders, compared with a plain walk of them, its source (what it may ask of Windows), and the program: path containment, protected places, the checks before recycling, the cleanup log, settings, application lists, CSV reports, updates, the recorded answers, and the contrast of every text colour (WCAG AA).
+- `cargo test --workspace` covers the engine on real folders, compared with a plain walk of them, its source (what it may ask of Windows), and the program: path containment, protected places, the checks before recycling, the cleanup log, settings, application lists, CSV reports, updates, a conversation with the server for AI assistants (`tests/mcp.rs`), the recorded answers, and the contrast of every text colour (WCAG AA).
 - Tests that mount discs and virtual disks are opt-in: set `DRIVESCOPE_TEST_ISO=1`, or set `DRIVESCOPE_TEST_VHD=1` in an elevated shell.
 - The cargo feature `verify-hooks` scripts the dialogs and the recycle and adds a made-up drive. `installer/build.ps1` refuses a program that contains it. Three scripts use it: `test/verify-app.ps1` uses the window as a person would, `test/stress.ps1` resizes and moves it hundreds of times while changing tabs, and `test/screenshots.ps1` takes the pictures in `docs/images` and records the film in `docs/video`.
 - `installer/build.ps1` makes the downloads and their checksums. `installer/verify-installer.ps1` installs, updates, moves and removes them in a disposable folder.

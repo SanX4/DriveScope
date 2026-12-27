@@ -68,6 +68,14 @@ try {
   Must ((Test-Path -LiteralPath $start) -and (Test-Path -LiteralPath $desktop)) 'Both shortcuts are there'
   Must ((New-Object -ComObject WScript.Shell).CreateShortcut($start).TargetPath -eq $exe) 'and open the installed program'
 
+  '--- While an AI assistant uses it'
+  $start1=New-Object Diagnostics.ProcessStartInfo $exe,'--mcp' -Property @{UseShellExecute=$false;RedirectStandardInput=$true;RedirectStandardOutput=$true}
+  $app=[Diagnostics.Process]::Start($start1)
+  $app.StandardInput.WriteLine('{"jsonrpc":"2.0","id":1,"method":"ping"}');$app.StandardInput.Flush()
+  Must ($app.StandardOutput.ReadLine() -eq '{"id":1,"jsonrpc":"2.0","result":{}}') 'The installed program answers an assistant'
+  Must ((Install $main) -eq 0 -and $app.WaitForExit(5000)) 'Setup ends that copy and installs'
+  $app=$null
+
   '--- While DriveScope is open'
   $app=Open-App $exe
   if($real) {$second=Start-Process -FilePath $exe -PassThru;Must ($second.WaitForExit(10000)) 'A second launch ends by itself'}

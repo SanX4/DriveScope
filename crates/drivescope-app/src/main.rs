@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod actions;
+mod agent;
 mod apps;
 mod bin;
 mod chart;
@@ -36,6 +37,7 @@ mod theme;
 mod tree;
 mod treemap;
 mod update;
+mod usage;
 #[cfg(test)]
 mod vectors;
 mod when;
@@ -164,6 +166,11 @@ fn dress(w: &Rc<Window>) -> bool {
 }
 
 fn main() -> Result<(), slint::PlatformError> {
+    // For an AI assistant: no window, and any number of copies beside the one with a window.
+    if std::env::args().nth(1).is_some_and(|a| a == "--mcp") {
+        agent::serve(state::App::new(data_dir()));
+        return Ok(());
+    }
     // Tests run beside a copy the person may have open.
     #[cfg(not(feature = "verify-hooks"))]
     if !system::only_copy(std::env::args().any(|a| a == update::UPDATED)) {

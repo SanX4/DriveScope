@@ -57,6 +57,10 @@ Select files in **Files**, then press **Move to Recycle Bin**. To pick files fro
 
 Moving files to the Recycle Bin does not free space yet. Empty the bin in Windows to get the space back. If you move a file that is in a OneDrive folder, it is also removed from OneDrive online, and the confirmation says so.
 
+## Ask an AI assistant
+
+An assistant such as Claude can scan with DriveScope and explain the results to you. It can only look. [AI.md](AI.md) says how to connect one and what it gets to see. This is newer than 1.8.0.
+
 ## Export
 
 **Export view CSV** saves all results that match the current filters. When you select files, the button changes to **Export selected CSV**. The report includes full paths, so check it before you share it. DriveScope will not overwrite an existing file.

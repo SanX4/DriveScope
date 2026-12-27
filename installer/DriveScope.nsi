@@ -158,6 +158,12 @@ FunctionEnd
   ${If} "${FOLDER}" != ""
   ${AndIf} ${FileExists} "${FOLDER}\DriveScope.exe"
     StrCpy $R1 0
+    ; Copies that serve an AI assistant have no window to close, so they are asked to end (agent.rs listens).
+    System::Call 'kernel32::OpenEvent(i 2, i 0, t "Local\DriveScope.Agents")p.R3'
+    ${If} $R3 P<> 0
+      System::Call 'kernel32::SetEvent(pR3)'
+      System::Call 'kernel32::CloseHandle(pR3)'
+    ${EndIf}
     ${Do}
       ClearErrors
       FileOpen $R2 "${FOLDER}\DriveScope.exe" a

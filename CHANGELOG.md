@@ -7,6 +7,12 @@ Downloads start with 1.6.0. Versions 1.4.0 and 1.5.0 are tags in the source only
 
 ## [Unreleased]
 
+### Added
+
+- **Ask your AI assistant.** Assistants that speak MCP, such as Claude, can use DriveScope to scan a drive or folder and
+  explain what fills it, which programs were not opened for long, and what can go. They can only look: nothing can be
+  deleted or changed this way. [How to set it up](docs/AI.md).
+
 ## [1.8.0] - 2026-12-27
 
 Minor release: DriveScope gets a native window, updates itself, and had a pass over the whole interface: bugs, layout,

@@ -32,5 +32,7 @@
   else, is shown only as a folder.
 - Application sizes can be the installer's estimate. Portable programs that Windows does not know about are
   not listed, and the driver list is not a full inventory of the Windows Driver Store.
+- When a program was last opened is told only to [AI assistants](AI.md), and only for programs started from the Start
+  menu, taskbar, desktop or File Explorer. Windows has no reliable date of last use for files and folders.
 - DriveScope is in English. Text in Thai, Lao, Khmer, Burmese, Chinese and Japanese breaks between
   characters instead of between words where a line is wrapped.

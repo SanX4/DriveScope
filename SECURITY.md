@@ -23,11 +23,15 @@ Only the latest release gets fixes.
 - A setup program or uninstaller that touches files it does not own.
 - An update that installs a file other than the one in this project's release, or without your say.
 - Acting on a path that the current scan did not produce.
+- The server for AI assistants (`--mcp`) changing anything, or reading what is inside a file.
 
 ## Good to know
 
 - DriveScope has no accounts, server, telemetry or uploads. It goes online only to ask GitHub for its latest
   version and, when you press **Update now**, to download it. It checks the size and SHA-256 that GitHub gives.
+- With `--mcp` it answers an AI assistant on standard input and output. It opens no port, and it only runs when a
+  program on your PC starts it. File names it passes on can hold text written by others, meant to mislead an
+  assistant; the instructions it sends say to treat names as data.
 - It runs with your own rights and does not ask for administrator rights.
 - Exported reports, the scan history and the cleanup log contain file and folder paths. History and
   log stay in `%APPDATA%\DriveScope`.

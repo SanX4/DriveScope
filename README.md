@@ -141,6 +141,10 @@
   </tr>
 </table>
 
+### 🤖 Ask your AI assistant
+
+"Check drive C and tell me what I can clean up." DriveScope is also an [MCP](https://modelcontextprotocol.io) server, so assistants such as Claude can scan with it, look into folders, see which programs you have not opened for long, and explain what can go. It only lets them look: there is no tool that deletes, moves or changes anything. [Set it up](docs/AI.md) (newer than 1.8.0; in the next release).
+
 <br>
 
 ## Everything in the box
@@ -158,6 +162,8 @@
     <td width="33%" valign="top">
       <h4>🕓 History</h4>
       Up to 20 scan summaries per drive · comparison with the last scan · can be turned off or cleared
+      <h4>🤖 AI assistants</h4>
+      Read-only MCP server in the same program · instructions for agents
     </td>
   </tr>
   <tr>
@@ -198,6 +204,8 @@ A cleanup tool is one wrong click away from losing something, so nothing leaves 
   are shown but cannot be recycled.
 - **Nothing is uploaded.** There is no account and no telemetry. DriveScope goes online only to ask GitHub for
   its latest version, and to download it when you say so. **Settings > Updates** turns the question off.
+- If **you** connect an [AI assistant](docs/AI.md), it reads names, sizes and dates through DriveScope, and what it
+  reads goes to the company behind it. It cannot change anything with DriveScope.
 
 The exact rules are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md#cleanup).
 

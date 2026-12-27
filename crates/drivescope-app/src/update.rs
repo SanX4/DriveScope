@@ -248,6 +248,7 @@ fn folder(data: &Path) -> PathBuf {
 /// Starts what replaces this copy. The caller closes the window next: setup waits for that, and so does a new portable copy.
 pub fn replace(data: &Path, a: &Asset, bytes: &[u8]) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    crate::agent::make_way();
     match edition(&exe) {
         Edition::Setup => {
             let setup = folder(data).join(&a.name);
