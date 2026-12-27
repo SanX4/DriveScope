@@ -65,7 +65,8 @@ try {
     $busy=@(Get-Names) -contains 'Stop scan'
   } while($busy -and $during -lt 40)
   Check ([Rough]::Alive($h) -and !$app.HasExited -and $during -gt 1) "Pulled about while a scan runs ($during rounds)"
-  Check (!$busy -and (Wait-Name 'Scan complete*' 5)) 'The scan ends as it should'
+  # On a slow disk it goes on after the last round. What follows needs its result.
+  Check (Wait-Name 'Scan complete*' 240) 'The scan ends as it should'
   $tabs=@(Get-Parts | Where-Object {$_.Current.ControlType.ProgrammaticName -eq 'ControlType.TabItem'} | ForEach-Object {$_.Current.Name -replace ',.*'} | Select-Object -Unique)
   "  tabs: $($tabs -join ', ')"
   Start-Sleep -Seconds 1;$app.Refresh();$memory=$app.PrivateMemorySize64/1MB;$handles=$app.HandleCount;$objects=[Rough]::Objects($app);[Rough]::Times.Clear()

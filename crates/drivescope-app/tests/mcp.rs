@@ -131,6 +131,9 @@ fn drives_and_applications_need_no_scan() {
 #[test]
 fn odd_requests_are_answered_and_do_no_harm() {
     let mut a = Assistant::new();
+    // Programs made with .NET can begin with a byte order mark.
+    a.to.as_mut().unwrap().write_all(b"\xEF\xBB\xBF").unwrap();
+    assert_eq!(a.ask("ping", json!({}))["result"], json!({}));
     for path in ["Games", "\\\\server\\share", "C:\\no such folder here", env!("CARGO_BIN_EXE_DriveScope")] {
         assert!(a.call("scan", json!({"path": path})).is_err(), "{path}");
     }

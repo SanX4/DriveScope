@@ -94,10 +94,12 @@ pub fn serve(app: Arc<App>) {
     let busy = Arc::new(AtomicUsize::new(0));
     for line in std::io::stdin().lock().split(b'\n') {
         let Ok(line) = line else { break };
+        // Programs made with .NET can begin with a byte order mark.
+        let line = line.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&line);
         if line.iter().all(u8::is_ascii_whitespace) {
             continue;
         }
-        let Ok(message) = serde_json::from_slice::<Value>(&line) else {
+        let Ok(message) = serde_json::from_slice::<Value>(line) else {
             server.send(&json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": "Not JSON."}}));
             continue;
         };
