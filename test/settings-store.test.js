@@ -1,8 +1,8 @@
 'use strict';
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {settingsKey} = require('../ui/settings-key');
-// Settings are keyed by volume identity, not by drive letter. The Rust side (src-tauri/src/settings.rs) reads and
+const {settingsKey} = require('../crates/drivescope-tauri/ui/settings-key');
+// Settings are keyed by volume identity, not by drive letter. The Rust side (crates/drivescope-tauri/src/settings.rs) reads and
 // writes them and must derive the same key: test/vectors/settings.json is checked by both.
 const vectors = require('./vectors/settings.json');
 

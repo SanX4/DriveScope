@@ -5,7 +5,7 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const src = path.resolve(__dirname, '../native/drivescope-scan/src');
+const src = path.resolve(__dirname, '../crates/drivescope-scan/src');
 const files = Object.fromEntries(fs.readdirSync(src).filter(f => f.endsWith('.rs')).map(f => [f, fs.readFileSync(path.join(src, f), 'utf8')]));
 // Strip comments and tests so documentation text cannot trip or hide a check.
 const code = text => text.replace(/\/\/.*$/gm, '').split(/#\[cfg\(test\)\]/)[0];
@@ -41,6 +41,15 @@ test('the single open call is directory-only with list and read-attributes acces
   assert.ok(!/FILE_(CREATE|OVERWRITE|SUPERSEDE|OPEN_IF)\b/.test(body));
 });
 
+test('a folder opened by file ID is used only when it is an ordinary folder at the expected path', () => {
+  const body = code(files['engine.rs']);
+  assert.ok(body.includes('sh.open_id(node).filter(|dir| is_linked(dir) == Some(false))'), 'the link and path check must follow every open by ID');
+  // The other use reads a folder that passed this check during the scan, to name a hardlink's first copy.
+  assert.equal([...body.matchAll(/\.open_id\(/g)].length, 3, 'the wrapper, the scan and the hardlink pass');
+  const open = body.slice(body.indexOf('fn open_id'), body.indexOf('fn cancelled'));
+  assert.ok(open.includes('node.id != 0'));
+});
+
 test('the OS surface is limited to directory listing, link detection and path/volume queries', () => {
   const body = code(files['winfs.rs']);
   const imports = [...body.matchAll(/^\s*fn (\w+)\(/gm)].map(m => m[1]).filter(n => /^(Nt|Rtl|Close|Get)/.test(n));
@@ -49,11 +58,11 @@ test('the OS surface is limited to directory listing, link detection and path/vo
 
 test('the app runs the engine in-process from the committed sources, with the C runtime linked statically', () => {
   const root = path.resolve(__dirname, '..');
-  const cargo = fs.readFileSync(path.join(root, 'src-tauri/Cargo.toml'), 'utf8');
-  assert.ok(cargo.includes('drivescope-scan = { path = "../native/drivescope-scan" }'), 'the app depends on the engine crate by path');
-  const release = fs.readFileSync(path.join(root, 'build/build-release.js'), 'utf8');
+  const cargo = fs.readFileSync(path.join(root, 'crates/drivescope-app/Cargo.toml'), 'utf8');
+  assert.ok(cargo.includes('drivescope-scan = { path = "../drivescope-scan" }'), 'the app depends on the engine crate by path');
+  const release = fs.readFileSync(path.join(root, 'installer/package.js'), 'utf8');
   assert.ok(release.includes("'--locked'"), 'release builds use the committed Cargo.lock');
-  assert.ok(fs.existsSync(path.join(root, 'src-tauri/Cargo.lock')) && fs.existsSync(path.join(root, 'native/drivescope-scan/Cargo.lock')), 'Cargo.lock files are kept for reproducible builds');
+  assert.ok(fs.existsSync(path.join(root, 'Cargo.lock')) && fs.existsSync(path.join(root, 'crates/drivescope-tauri/Cargo.lock')), 'Cargo.lock files are kept for reproducible builds');
   const cargoConfig = fs.readFileSync(path.join(root, '.cargo/config.toml'), 'utf8');
   assert.ok(/target-feature=\+crt-static/.test(cargoConfig), 'the C runtime must be linked statically so no redistributable is needed');
   assert.ok(release.includes('VCRUNTIME140'), 'the release build must verify the program has no VC++ runtime import');

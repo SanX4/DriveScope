@@ -12,7 +12,20 @@ and paths: remove anything you would not want public.
 
 1. Build as described in the [README](README.md#build-from-source).
 2. Make the change, with a test that fails without it.
-3. Run `npm test`, `npm run test:rust` and `npm run verify-ui`. All must pass.
+3. Run the tests. All must pass, and none moves a file of yours.
+
+   ```powershell
+   cargo test --workspace
+   ```
+
+   If you touched the scan engine or `crates/drivescope-tauri`, also run its own tests, and the ones
+   that compare the engine with a second scanner. They need Node.js.
+
+   ```powershell
+   cargo build --release -p drivescope-scan
+   npm run test:rust
+   npm test
+   ```
 
 Rules that decide a review:
 
@@ -21,8 +34,9 @@ Rules that decide a review:
   A change that is faster or handier but weakens a cleanup check is not accepted.
 - Nothing is uploaded.
 - Sizes are labelled honestly: estimates, partial totals and lower bounds say so.
-- Do not copy code from projects whose licence does not fit Apache-2.0.
+- New third-party code needs a licence that fits Apache-2.0.
 
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) describes how it works.
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) describes the layout, and
+[docs/DESIGN.md](docs/DESIGN.md) how the program looks.
 
 By contributing you agree that your work is licensed under Apache-2.0.

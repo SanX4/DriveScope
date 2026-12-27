@@ -4,10 +4,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const {createStore: makeStore} = require('../ui/history-store');
+const {createStore: makeStore} = require('../crates/drivescope-tauri/ui/history-store');
 const fsIo = require('./helpers/fs-io');
 const createStore = file => makeStore(fsIo(file));
-const {summarize} = require('../ui/scan-history');
+const {summarize} = require('../crates/drivescope-tauri/ui/scan-history');
 
 const drive = {root: 'F:\\', total: 1000, free: 400};
 const scan = (files, at = 1_000) => summarize({done: true, scope: 'F:\\', mode: 'full', engine: 'js', files, folders: 1, bytes: 10, skipped: 0, folderResults: [{path: 'F:\\A', size: 5, files: 1}], extensions: [{ext: '.a', bytes: 5, count: 1}], exclusions: []}, drive, at);

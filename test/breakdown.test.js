@@ -1,7 +1,7 @@
 'use strict';
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {reconcile, typeShares} = require('../ui/breakdown');
+const {reconcile, typeShares} = require('../crates/drivescope-tauri/ui/breakdown');
 
 const drive = {root: 'C:\\', total: 1000, free: 400};
 const done = {done: true, scope: 'C:\\', mode: 'full', cancelled: false, bytes: 450, skipped: 3, links: 2, excluded: 0, hardlinks: 4, hardlinksUnchecked: false};
@@ -14,6 +14,12 @@ test('a finished whole-drive full scan reconciles Windows used space with scanne
   assert.equal(r.gap, 150);
   assert.equal(r.share, 0.75);
   assert.deepEqual(r.reasons, ['3 items could not be read', '2 links were skipped', '4 extra hardlink names counted once']);
+});
+
+test("the container copy of WinSxS is named, and not counted among the user's exclusions", () => {
+  const line = "Windows' container copy of WinSxS was left out: reading it uses up memory until a restart";
+  assert.deepEqual(reconcile(drive, {...done, skipped: 0, links: 0, hardlinks: 0, excluded: 1, containers: 1}).reasons, [line]);
+  assert.deepEqual(reconcile(drive, {...done, skipped: 0, links: 0, hardlinks: 0, excluded: 3, containers: 1}).reasons, ['2 excluded items', line]);
 });
 
 test('allocated bytes and cloud-only files are passed through when the scan engine reports them', () => {

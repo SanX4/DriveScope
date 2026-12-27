@@ -1,7 +1,7 @@
 'use strict';
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {usedFraction, signature, selectedIndex} = require('../ui/drive-list');
+const {usedFraction, signature, selectedIndex} = require('../crates/drivescope-tauri/ui/drive-list');
 
 const drives = [{root: 'C:/', label: 'Local disk', free: 20, total: 200}, {root: 'D:/', label: 'Data', free: 50, total: 100}];
 
