@@ -1,19 +1,17 @@
-//! Scan engine. Produces the same measurements and the same partial/complete rules as the
-//! JavaScript scanner (`src/scanner.js`); `test/engine.test.js` runs both on identical fixtures.
+//! Scan engine. `tests/engine.rs` compares it with a plain walk of the same folders.
 //! It reads only directory listings (see `winfs.rs`) and never touches file contents.
 use crate::winfs::{Dir, Entry};
 use serde_json::{json, Map, Value};
 use std::cmp::{Ordering as Cmp, Reverse};
 use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasherDefault, Hasher};
-use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::*};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 const LIMIT: usize = 2000;
 /// Distinct file IDs remembered to count hardlinks once; past this, names are counted normally. Each one, with
-/// the folder nodes the scan keeps for it, costs roughly 100 bytes, so this bounds the helper near 400 MB.
+/// the folder nodes the scan keeps for it, costs roughly 100 bytes, so this bounds them near 400 MB.
 const ID_CAP: usize = 4_000_000;
 const EXTENSION_CAP: usize = 5000;
 const SHARDS: usize = 64;
@@ -21,7 +19,7 @@ const LIGHT_MS: u128 = 700;
 const FULL_MS: u128 = 3000;
 const KINDS: [&str; 5] = ["Video", "Archives", "Images", "Audio", "Other"];
 /// The folder tree sent with a finished full scan (see `build_tree`): at most this many folders, each at least
-/// TREE_FLOOR bytes. Same numbers and rules as `src/scanner.js`.
+/// TREE_FLOOR bytes.
 const TREE_CAP: usize = 20_000;
 const TREE_FLOOR: u64 = 1024 * 1024;
 
@@ -207,7 +205,7 @@ struct IdShard {
 }
 
 /// Order of folder paths used to pick the name that carries a hardlinked file's bytes: case-insensitive,
-/// then exact, comparing UTF-16 code units so the JavaScript scanner (string comparison) agrees.
+/// then exact, comparing UTF-16 code units.
 fn path_cmp(a: &str, b: &str) -> Cmp {
     a.to_lowercase().encode_utf16().cmp(b.to_lowercase().encode_utf16()).then_with(|| a.encode_utf16().cmp(b.encode_utf16()))
 }
@@ -315,7 +313,7 @@ fn join(base: &str, name: &str) -> String {
 fn basename(path: &str) -> String {
     let trimmed = path.trim_end_matches('\\');
     let name = trimmed.rsplit('\\').next().unwrap_or("");
-    // Like Node's path.win32.basename: a bare drive ("C:" or "C:\") has no base name.
+    // A bare drive ("C:" or "C:\") has no base name.
     let bytes = name.as_bytes();
     if trimmed.len() == name.len() && bytes.len() == 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic() {
         return String::new();
@@ -805,8 +803,8 @@ fn keeps_nodes(sh: &Shared) -> bool {
 /// The pruned folder tree, as flat rows `[parent index, name, size, files, own-files bytes, partial (0/1)]` (row 0 is the
 /// scan root, named by its full path; parents come before children). It keeps folders of at least TREE_FLOOR bytes, at
 /// most TREE_CAP of them. When the cap bites, only folders strictly larger
-/// than the first one that did not fit are kept: that needs no tie-break between equal sizes, so this and the JavaScript
-/// scanner keep the same folders, and a kept folder's parents (never smaller than it) are always kept as well.
+/// than the first one that did not fit are kept: that needs no tie-break between equal sizes, so the same folders are kept every
+/// time, and a kept folder's parents (never smaller than it) are always kept as well.
 fn build_tree(sh: &Shared) -> Value {
     let nodes = sh.nodes.lock().unwrap_or_else(|e| e.into_inner());
     let Some(top) = nodes.iter().find(|n| n.is_root) else { return Value::Null };
@@ -907,17 +905,6 @@ fn message(sh: &Shared, elapsed_ms: u128, paused: bool, done: bool, light: bool)
         }
     }
     out
-}
-
-/// Writes one message as a JSON line to stdout (the helper's protocol). False when the parent went away.
-pub fn stdout_sink(value: &Value) -> bool {
-    let mut out = std::io::stdout().lock();
-    serde_json::to_writer(&mut out, value).is_ok() && out.write_all(b"\n").is_ok() && out.flush().is_ok()
-}
-
-/// Runs the scan to completion, printing messages to stdout. Returns the process exit code.
-pub fn run(req: Request, controls: Arc<Controls>) -> i32 {
-    run_with(req, controls, stdout_sink)
 }
 
 /// Everything the workers of one scan share, before the first folder is queued.
@@ -1045,7 +1032,7 @@ pub fn run_with(req: Request, controls: Arc<Controls>, mut sink: impl FnMut(&Val
     0
 }
 
-/// Personal-folder roots for a Quick scan, mirroring `scanner.js`.
+/// Personal-folder roots for a Quick scan.
 fn quick_roots(sh: &Shared) -> Vec<String> {
     const NAMES: [&str; 6] = ["Downloads", "Documents", "Desktop", "Videos", "Pictures", "Music"];
     let root = sh.req.root.as_str();
@@ -1166,14 +1153,14 @@ mod tests {
         fs::remove_dir_all(&base).unwrap();
     }
     #[test]
-    fn extensions_follow_node_rules() {
+    fn an_extension_needs_a_name_before_it() {
         assert_eq!(extension("a.TXT"), ".TXT");
         assert_eq!(extension(".gitignore"), "");
         assert_eq!(extension("noext"), "");
         assert_eq!(extension("a.b.c"), ".c");
     }
     #[test]
-    fn kinds_match_the_javascript_buckets() {
+    fn extensions_have_their_kind() {
         assert_eq!(KINDS[kind_index(".mp4")], "Video");
         assert_eq!(KINDS[kind_index(".iso")], "Archives");
         assert_eq!(KINDS[kind_index(".png")], "Images");
@@ -1181,7 +1168,7 @@ mod tests {
         assert_eq!(KINDS[kind_index(".dll")], "Other");
     }
     #[test]
-    fn paths_join_and_name_like_node() {
+    fn paths_are_joined_and_named() {
         assert_eq!(join("C:\\", "a"), "C:\\a");
         assert_eq!(join("C:\\a", "b"), "C:\\a\\b");
         assert_eq!(basename("C:\\a\\b"), "b");

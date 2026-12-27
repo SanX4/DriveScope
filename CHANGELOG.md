@@ -20,7 +20,9 @@ colour and wording, and a faster scan. The Recycle Bin rules are unchanged.
 - **Updates from inside the app.** DriveScope says when a new version is out. One click downloads it from GitHub, checks
   it, installs it and opens DriveScope again, with a list of what is new. **Settings > Updates** can turn the check off.
 - **A calmer look:** rounded panels on a dark grey background, one accent colour, and the Inter typeface.
-- Setup adds a short README.txt next to the program.
+- **A new setup program.** You choose the folder and the shortcuts, each with a short explanation. A folder that cannot
+  be used is named before anything is written, and installing into another folder moves the program there. Setup also
+  adds a short README.txt next to the program.
 
 ### Changed
 

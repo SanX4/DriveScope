@@ -1,5 +1,3 @@
-node_modules/
 release/
 target/
 *.log
-crates/drivescope-tauri/gen/

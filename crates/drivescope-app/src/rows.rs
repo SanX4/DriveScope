@@ -1,5 +1,5 @@
 //! One line of a result list (a file, a folder, an application or a driver) and the search, filters and order the
-//! lists offer. Same rules as `drivescope-tauri/ui/filters.js`; `test/vectors/ui.json` holds its recorded answers.
+//! lists offer. `tests/vectors/ui.json` holds answers they must keep giving.
 use crate::when;
 use serde_json::Value;
 use std::cmp::Ordering;
@@ -84,7 +84,7 @@ pub struct Filter {
     pub sort: Sort,
 }
 
-/// The order Windows sorts names in (as JavaScript's `localeCompare` does): letters before case, digits as text.
+/// The order Windows sorts names in: letters before case, digits as text.
 pub fn collate(a: &str, b: &str) -> Ordering {
     use windows_sys::Win32::Globalization::{CompareStringEx, LINGUISTIC_IGNORECASE};
     let (wa, wb): (Vec<u16>, Vec<u16>) = (a.encode_utf16().collect(), b.encode_utf16().collect());
@@ -133,7 +133,7 @@ mod tests {
     use crate::vectors;
 
     #[test]
-    fn filters_and_orders_match_the_javascript() {
+    fn filters_and_orders_match_the_record() {
         let v = vectors::ui();
         let rows: Vec<Row> = Row::list(&v["rows"]);
         let cases = v["filters"].as_array().unwrap();

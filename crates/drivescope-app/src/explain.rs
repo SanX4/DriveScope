@@ -1,6 +1,5 @@
 //! Space Explainer: recognises well-known space users (caches, build output, virtual disks, Windows leftovers) among what
-//! a scan found. The catalogue is data, written by `test/tools/ui-vectors.js` from `drivescope-tauri/ui/space-explainer.js`; the rules are the
-//! same as there and `test/vectors/ui.json` holds their recorded answers. DriveScope never acts on a finding: commands
+//! a scan found. The catalogue is data (`catalog.json`), and `tests/vectors/ui.json` holds answers the rules must keep giving. DriveScope never acts on a finding: commands
 //! are only shown and copied, and the only things opened are the fixed Windows pages in `actions::open_tool`.
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -202,7 +201,7 @@ mod tests {
     use crate::vectors::ui;
 
     #[test]
-    fn findings_match_the_javascript() {
+    fn findings_match_the_record() {
         let v = &ui()["explained"];
         let read = |k: &str, folder: bool| -> Vec<Found> {
             v[k].as_array().unwrap().iter().filter(|f| f["cloud"] != true).map(|f| Found { path: f["path"].as_str().unwrap().into(), size: f["size"].as_f64().unwrap() as u64, folder, partial: folder && f["partial"] == true }).collect()

@@ -5,15 +5,11 @@ Licensed under the Apache License, Version 2.0 (see LICENSE).
 
 DriveScope is a local storage inspector for Windows. It includes third-party
 components that keep their own licences: the Rust crates linked into the
-program, and in the native window the Inter typeface. THIRD-PARTY-LICENSES.txt,
-installed next to the program, names them and holds their texts. The source
-code has one such file for each edition: at the top for the native window, and
-in crates/drivescope-tauri for the WebView2 edition.
+program, and the Inter typeface. THIRD-PARTY-LICENSES.txt, installed next to
+the program, names them and holds their texts.
 
-The native window is drawn by Slint, used under the Slint Royalty-free Desktop,
-Mobile, and Web Applications License 2.0. The WebView2 edition is built with
-Tauri, and its window is drawn by Microsoft Edge WebView2, a part of Windows
-that is not distributed with DriveScope.
+The window is drawn by Slint, used under the Slint Royalty-free Desktop,
+Mobile, and Web Applications License 2.0.
 
 DriveScope's design for fast folder scanning draws on public Microsoft
 documentation for the Windows directory-query interfaces. No source code from

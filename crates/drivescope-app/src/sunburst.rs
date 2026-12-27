@@ -1,5 +1,4 @@
-//! The geometry of the sunburst map: the same rules as `drivescope-tauri/ui/sunburst.js`, checked against its recorded answers in
-//! `test/vectors/map.json`. Angles are in radians, 0 at the top and growing clockwise; ring 1 is the folder shown.
+//! The geometry of the sunburst map: checked against the recorded answers in `tests/vectors/map.json`. Angles are in radians, 0 at the top and growing clockwise; ring 1 is the folder shown.
 use crate::format;
 use crate::tree::{BigFile, Kind, Tile, Tree};
 
@@ -144,14 +143,14 @@ mod tests {
     use serde_json::Value;
 
     fn vectors() -> Value {
-        serde_json::from_str(include_str!("../../../test/vectors/map.json")).unwrap()
+        serde_json::from_str(include_str!("../tests/vectors/map.json")).unwrap()
     }
     fn near(a: f64, b: &Value) -> bool {
         (a - b.as_f64().unwrap()).abs() < 1e-9
     }
 
     #[test]
-    fn arcs_match_the_recorded_javascript() {
+    fn arcs_match_the_record() {
         let v = vectors();
         let mut checked = 0;
         for case in v["maps"].as_array().unwrap() {
@@ -190,7 +189,7 @@ mod tests {
     }
 
     #[test]
-    fn radii_match_the_recorded_javascript() {
+    fn radii_match_the_record() {
         for c in vectors()["radii"].as_array().unwrap() {
             let r = radii(c["size"].as_f64().unwrap(), c["depth"].as_u64().unwrap() as usize, 4.0, 0.26, 38.0);
             assert!(near(r.outer, &c["outer"]) && near(r.centre, &c["centre"]) && near(r.width, &c["width"]));
@@ -198,7 +197,7 @@ mod tests {
     }
 
     #[test]
-    fn text_matches_the_recorded_javascript() {
+    fn text_matches_the_record() {
         let v = vectors();
         for c in v["sizes"].as_array().unwrap() {
             assert_eq!(format::size(c[0].as_u64().unwrap()), c[1].as_str().unwrap(), "{c}");

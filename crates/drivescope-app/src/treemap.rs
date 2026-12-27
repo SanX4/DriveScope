@@ -1,5 +1,5 @@
-//! The folder map as tiles: a squarified treemap (Bruls, Huizing and van Wijk, "Squarified Treemaps", 2000). The same
-//! rules as `drivescope-tauri/ui/treemap.js`; `test/vectors/ui.json` holds its recorded answers. The tiles come from `tree.rs`.
+//! The folder map as tiles: a squarified treemap (Bruls, Huizing and van Wijk, "Squarified Treemaps", 2000). The
+//! tiles come from `tree.rs`, and `tests/vectors/ui.json` holds answers it must keep giving.
 use crate::format;
 use crate::sunburst::Arc;
 use crate::tree::{BigFile, Kind, Tile, Tree};
@@ -137,7 +137,7 @@ mod tests {
     use crate::vectors::{close, ui};
 
     #[test]
-    fn rectangles_match_the_javascript() {
+    fn rectangles_match_the_record() {
         let v = ui();
         let cases = v["layouts"].as_array().unwrap();
         assert!(cases.len() >= 18);

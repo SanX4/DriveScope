@@ -1,138 +1,132 @@
-# Install, reinstall and uninstall release\DriveScope-<version>-Setup.exe in a disposable folder, and check that it
-# never ends a running app, never touches unrelated files and keeps the app data. With -OldSetup (a 1.6.1 or earlier
-# Electron installer) it also checks the upgrade from that version. Per-user only; run it on a machine or account with
-# no DriveScope installed (it creates and removes the Start menu and desktop shortcuts). -Native tests the two files
-# of installer/package.js; with -TauriSetup it also checks that they replace an installed Tauri version.
-param([string]$OldSetup,[switch]$Native,[string]$TauriSetup)
+# Installs, updates, moves and removes DriveScope in a disposable folder, and checks that setup never closes a running
+# app, never touches other files and keeps the app data.
+#   powershell -ExecutionPolicy Bypass -File installer\verify-installer.ps1 -Folder release
+# Run that on an account without DriveScope (GitHub's checks do), because it adds and removes its shortcuts. To test
+# beside an installed DriveScope, build a setup program with another name and give the same name here:
+#   installer\build.ps1 -Out <folder> -Exe <test build> -Id DriveScopeTest
+#   installer\verify-installer.ps1 -Folder <folder> -Id DriveScopeTest
+# -Earlier takes setup programs of older versions; each is installed first and then replaced.
+param([Parameter(Mandatory=$true)][string]$Folder,[string]$Id='DriveScope',[string[]]$Earlier=@())
 $ErrorActionPreference='Stop'
-$testBase=Join-Path ([IO.Path]::GetTempPath()) ('drivescope-installer-test-'+[guid]::NewGuid().ToString('N'))
-$testRoot=Join-Path $testBase 'DriveScope'
-$version=(Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '..\package.json')|ConvertFrom-Json).version
-$kind=if($Native) {''} else {'WebView2-'}
-$setup=Join-Path $PSScriptRoot "..\release\DriveScope-$version-${kind}Setup.exe"
-$portable=Join-Path $PSScriptRoot "..\release\DriveScope-$version-${kind}Portable.exe"
-$uninstallKey='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DriveScope'
-$oldKey='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\7292fbac-2643-50a2-9a33-841e1ed48ed3'
-$desktopLink=Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'DriveScope.lnk'
-$startLink=Join-Path ([Environment]::GetFolderPath('Programs')) 'DriveScope.lnk'
-function Check($Condition,[string]$Message) {if(!$Condition) {throw "FAIL: $Message"};Write-Output "PASS: $Message"}
+. (Join-Path $PSScriptRoot '..\test\window.ps1')
+$version=[regex]::Match((Get-Content -Raw (Join-Path $PSScriptRoot '..\crates\drivescope-app\Cargo.toml')),'(?m)^version = "(.+)"').Groups[1].Value
+$setup=(Resolve-Path (Join-Path $Folder "DriveScope-$version-Setup.exe")).Path
+$portable=(Resolve-Path (Join-Path $Folder "DriveScope-$version-Portable.exe")).Path
+$real=$Id -eq 'DriveScope'
+$base=Join-Path ([IO.Path]::GetTempPath()) ('drivescope-setup-test-'+[guid]::NewGuid().ToString('N').Substring(0,8))
+$main=Join-Path $base 'one\DriveScope'
+$list='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+$key="$list\$Id"
+$oldKey="$list\7292fbac-2643-50a2-9a33-841e1ed48ed3"
+$desktop=Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) "$Id.lnk"
+$start=Join-Path ([Environment]::GetFolderPath('Programs')) "$Id.lnk"
+function Must($Condition,[string]$Message) {if(!$Condition) {throw "FAIL: $Message"};Write-Output "PASS: $Message"}
 function Run([string]$File,[string[]]$Arguments) {
-  $p=Start-Process -FilePath $File -ArgumentList $Arguments -WindowStyle Hidden -Wait -PassThru
+  $p=Start-Process -FilePath $File -ArgumentList $Arguments -PassThru
+  $null=$p.Handle
+  if(!$p.WaitForExit(90000)) {$p.Kill();throw "$File did not end"}
   return $p.ExitCode
 }
 function Install([string]$Into,[string[]]$Extra=@()) {return Run $setup (@('/S')+$Extra+@("/D=$Into"))}
 # _?= makes the uninstaller run in place, so its exit code and the end of its work can be waited for.
 function Uninstall([string]$From) {return Run (Join-Path $From 'uninstall.exe') @('/S',"_?=$From")}
+# As Windows does it: the uninstaller goes on in a copy of itself, so its folder can go as well.
+function Remove-All([string]$From) {
+  $null=Run (Join-Path $From 'uninstall.exe') @('/S')
+  foreach($i in 1..120) {if(!(Test-Path -LiteralPath $key) -and !(Test-Path -LiteralPath (Join-Path $From 'uninstall.exe'))) {Start-Sleep -Milliseconds 300;return $true};Start-Sleep -Milliseconds 250}
+  return $false
+}
+function Open-App([string]$Exe) {$p=Start-Process -FilePath $Exe -PassThru;$null=$p.Handle;Catch-Window $p;$p}
+function Close-App($p) {if($p -and !$p.HasExited) {Stop-Process -Id $p.Id -Force;$p.WaitForExit()}}
 
-if((Test-Path $uninstallKey) -or (Test-Path $oldKey)) {throw 'DriveScope is already installed here. This test would replace it; uninstall it first or use another account.'}
-if(Get-Process -Name DriveScope -ErrorAction SilentlyContinue) {throw 'Close DriveScope before running this test.'}
-New-Item -ItemType Directory -Path $testRoot -Force | Out-Null
-$appData=Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'DriveScope'
+if((Test-Path $key) -or (Test-Path -LiteralPath $start) -or (Test-Path -LiteralPath $desktop) -or ($real -and (Test-Path $oldKey))) {throw "$Id is already installed here. This test would replace it."}
+if($real -and (Get-Process -Name DriveScope -ErrorAction SilentlyContinue)) {throw 'Close DriveScope before running this test.'}
+$appData=if($real) {Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'DriveScope'} else {Join-Path $base 'data'}
+if(!$real) {$env:DRIVESCOPE_DATA_DIR=$appData}
 $madeAppData=!(Test-Path -LiteralPath $appData)
-New-Item -ItemType Directory -Path $appData -Force | Out-Null
-$settingsSentinel=Join-Path $appData ('installer-sentinel-'+[guid]::NewGuid().ToString('N')+'.txt')
-Set-Content -LiteralPath $settingsSentinel -Value 'Saved settings survive.' -NoNewline
-$running=$null
+New-Item -ItemType Directory -Path $main,$appData -Force | Out-Null
+$kept=Join-Path $appData 'setup-test.txt'
+Set-Content -LiteralPath $kept -Value 'Saved settings survive.' -NoNewline
+$app=$null
 try {
-  $sentinel=Join-Path $testRoot 'unrelated-sentinel.txt'
-  Set-Content -LiteralPath $sentinel -Value 'Preserve this unrelated file.' -NoNewline
-  Check ((Install $testRoot) -eq 2) 'A nonempty unrelated destination is rejected'
-  Check ((Get-Content -Raw -LiteralPath $sentinel) -eq 'Preserve this unrelated file.') 'The rejected install preserves files'
-  Check (!(Test-Path (Join-Path $testRoot 'DriveScope.exe'))) 'The rejected install writes nothing'
-  Remove-Item -LiteralPath $sentinel
+  '--- Which folder'
+  $other=Join-Path $main 'other.txt'
+  Set-Content -LiteralPath $other -Value 'Keep this file.' -NoNewline
+  Must ((Install $main) -eq 2) 'A folder with other files in it is refused'
+  Must ((Get-Content -Raw -LiteralPath $other) -eq 'Keep this file.' -and @(Get-ChildItem -LiteralPath $main).Count -eq 1) 'and left as it was'
+  Remove-Item -LiteralPath $other
+  $system=Join-Path $env:SystemRoot 'System32\DriveScopeSetupTest'
+  if(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')) {'skipped: an administrator may write anywhere'}
+  else {Must ((Install $system) -eq 2 -and !(Test-Path $system)) 'A folder this account may not write to is refused'}
 
-  Check ((Install $testRoot) -eq 0) 'Clean per-user installation succeeds'
-  $exe=Join-Path $testRoot 'DriveScope.exe'
-  foreach($name in 'DriveScope.exe','uninstall.exe','LICENSE','NOTICE','THIRD-PARTY-LICENSES.txt') {Check (Test-Path (Join-Path $testRoot $name)) "Installed: $name"}
-  if($Native) {Check (Test-Path (Join-Path $testRoot 'README.txt')) 'Installed: README.txt'}
-  Check ((Get-ItemProperty $uninstallKey).DisplayVersion -eq $version) 'Windows uninstall registration has the correct version'
-  Check (Test-Path -LiteralPath $startLink) 'Start menu shortcut is created'
+  '--- Installing'
+  Must ((Install $main) -eq 0) 'It installs in the folder that was chosen'
+  $exe=Join-Path $main 'DriveScope.exe'
+  foreach($name in 'DriveScope.exe','uninstall.exe','LICENSE','NOTICE','THIRD-PARTY-LICENSES.txt','README.txt') {Must (Test-Path (Join-Path $main $name)) "Installed: $name"}
+  $entry=Get-ItemProperty $key
+  Must ($entry.DisplayVersion -eq $version -and $entry.InstallLocation -eq "`"$main`"" -and $entry.EstimatedSize -gt 5000) 'Windows lists it with its version, folder and size'
+  Must ((Test-Path -LiteralPath $start) -and (Test-Path -LiteralPath $desktop)) 'Both shortcuts are there'
+  Must ((New-Object -ComObject WScript.Shell).CreateShortcut($start).TargetPath -eq $exe) 'and open the installed program'
 
-  $running=Start-Process -FilePath $exe -PassThru
-  Start-Sleep -Seconds 4
-  Check (!$running.HasExited) 'The installed application starts'
-  $second=Start-Process -FilePath $exe -PassThru
-  Check ($second.WaitForExit(10000)) 'A second launch exits instead of creating another instance'
-  Check ((Install $testRoot) -eq 2) 'Setup refuses to replace a running application'
-  Check ((Uninstall $testRoot) -eq 2) 'Uninstall refuses while the application runs'
-  Check (!$running.HasExited -and (Test-Path $exe)) 'The running application was neither closed nor removed'
-  Stop-Process -Id $running.Id -Force; $running.WaitForExit(); $running=$null
-  Start-Sleep -Seconds 2
+  '--- While DriveScope is open'
+  $app=Open-App $exe
+  if($real) {$second=Start-Process -FilePath $exe -PassThru;Must ($second.WaitForExit(10000)) 'A second launch ends by itself'}
+  Must ((Install $main) -eq 2) 'Setup refuses to replace it'
+  Must ((Uninstall $main) -eq 2) 'and so does the uninstaller'
+  Must (!$app.HasExited -and (Test-Path $exe) -and (Test-Path $key)) 'It is still open and installed'
+  # What DriveScope does to update itself: it starts setup, and closes a moment later.
+  $update=Start-Process -FilePath $setup -ArgumentList '/P','/R','/UPDATE' -PassThru;$null=$update.Handle
+  Start-Sleep -Seconds 3
+  Must (!$update.HasExited -and !$app.HasExited) 'An update waits for it to close'
+  Close-App $app;$app=$null
+  Must ($update.WaitForExit(60000) -and $update.ExitCode -eq 0) 'then installs'
+  foreach($i in 1..60) {$app=Get-Process -Name DriveScope -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $exe} | Select-Object -First 1;if($app) {break};Start-Sleep -Milliseconds 250}
+  Must ($null -ne $app) 'and opens it again, from the same folder'
+  Catch-Window $app;Close-App $app;$app=$null
 
-  if($Native) {
-    # What DriveScope does when it updates itself: it starts setup, and closes a moment later.
-    $running=Start-Process -FilePath $exe -PassThru
-    Start-Sleep -Seconds 4
-    $update=Start-Process -FilePath $setup -ArgumentList '/P','/R','/UPDATE' -PassThru
-    $null=$update.Handle
-    Start-Sleep -Seconds 3
-    Check (!$update.HasExited -and !$running.HasExited) 'An update waits for the running application'
-    Stop-Process -Id $running.Id -Force; $running.WaitForExit(); $running=$null
-    Check ($update.WaitForExit(60000) -and $update.ExitCode -eq 0) 'It installs once the application has closed'
-    foreach($i in 1..40) {
-      $running=Get-Process -Name DriveScope -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $exe} | Select-Object -First 1
-      if($running) {break}
-      Start-Sleep -Milliseconds 250
-    }
-    Check ($null -ne $running) 'It opens the application again, in the same folder'
-    Stop-Process -Id $running.Id -Force; $running.WaitForExit(); $running=$null
-    Start-Sleep -Seconds 2
+  '--- Again, elsewhere, and away'
+  Set-Content -LiteralPath $other -Value 'Keep this file.' -NoNewline
+  Remove-Item -LiteralPath $desktop
+  Must ((Run $setup @('/S')) -eq 0 -and (Get-ItemProperty $key).InstallLocation -eq "`"$main`"") 'Without a folder, setup uses the one it is in'
+  Must ((Test-Path -LiteralPath $start) -and !(Test-Path -LiteralPath $desktop)) 'A shortcut that was deleted stays away'
+  $moved=Join-Path $base 'two words\DriveScope'
+  Must ((Install $moved) -eq 0 -and (Test-Path (Join-Path $moved 'DriveScope.exe'))) 'It moves to another folder'
+  Must (!(Test-Path $exe) -and !(Test-Path (Join-Path $main 'uninstall.exe')) -and (Test-Path -LiteralPath $other)) 'The old folder keeps only the other files'
+  Must ((New-Object -ComObject WScript.Shell).CreateShortcut($start).TargetPath -eq (Join-Path $moved 'DriveScope.exe')) 'The shortcut follows'
+  New-Item -ItemType Directory -Path (Join-Path $moved 'mine') | Out-Null
+  $nested=Join-Path $moved 'mine\notes.txt';Set-Content -LiteralPath $nested -Value 'Keep.' -NoNewline
+  Must ((Remove-All $moved) -and !(Test-Path (Join-Path $moved 'DriveScope.exe'))) 'It uninstalls'
+  Must ((Test-Path -LiteralPath $nested) -and (Test-Path -LiteralPath $kept)) 'Other files and the app data stay'
+  Must (!(Test-Path $key) -and !(Test-Path -LiteralPath $start) -and !(Test-Path -LiteralPath $desktop)) 'Its registration and shortcuts are gone'
+  $quiet=Join-Path $base 'quiet\DriveScope'
+  Must ((Install $quiet @('/NS')) -eq 0 -and !(Test-Path -LiteralPath $start) -and !(Test-Path -LiteralPath $desktop)) '/NS makes no shortcuts'
+  # A shortcut with this name that opens something else belongs to somebody else.
+  $link=(New-Object -ComObject WScript.Shell).CreateShortcut($desktop);$link.TargetPath="$env:SystemRoot\notepad.exe";$link.Save()
+  Must ((Uninstall $quiet) -eq 0 -and (Test-Path -LiteralPath $desktop)) 'A shortcut to another program is left alone'
+  Remove-Item -LiteralPath $desktop
+
+  foreach($old in $Earlier) {
+    "--- From $(Split-Path $old -Leaf)"
+    $was=Join-Path $base "was $([array]::IndexOf($Earlier,$old))\DriveScope"
+    Must ((Run $old @('/S',"/D=$was")) -eq 0) 'The earlier version installs'
+    $electron=Test-Path $oldKey
+    if($electron) {$into=Join-Path $base 'after\DriveScope';$code=Install $into} else {$into=$was;$code=Run $setup @('/S')}
+    Must ($code -eq 0 -and (Get-Item (Join-Path $into 'DriveScope.exe')).VersionInfo.ProductVersion -eq $version) 'Setup replaces it'
+    Must (!(Test-Path $oldKey) -and @(Get-ItemProperty "$list\*" | Where-Object {$_.DisplayName -like 'DriveScope*'}).Count -eq 1) 'Windows lists DriveScope once'
+    if($electron) {Must (!(Test-Path (Join-Path $was 'resources\app.asar'))) 'The files of the earlier version are gone'}
+    Must ((Test-Path -LiteralPath $kept) -and (Test-Path -LiteralPath $start)) 'The app data and the shortcut are there'
+    Must ((Remove-All $into) -and !(Test-Path $into)) 'It uninstalls, and its folder is gone'
   }
 
-  Set-Content -LiteralPath $sentinel -Value 'Preserve this unrelated file.' -NoNewline
-  New-Item -ItemType Directory -Path (Join-Path $testRoot 'personal-folder') | Out-Null
-  $nested=Join-Path $testRoot 'personal-folder\notes.txt'
-  Set-Content -LiteralPath $nested -Value 'Keep nested notes.' -NoNewline
-  Check ((Install $testRoot) -eq 0) 'Reinstall over an existing installation succeeds'
-  Check ((Uninstall $testRoot) -eq 0) 'Uninstall succeeds'
-  Check (!(Test-Path $exe)) 'Uninstall removes the program'
-  Check ((Test-Path -LiteralPath $sentinel) -and (Test-Path -LiteralPath $nested)) 'Uninstall preserves unrelated files'
-  Check (Test-Path -LiteralPath $settingsSentinel) 'Application data survives uninstall'
-  Check (!(Test-Path $uninstallKey)) 'Uninstall removes its Windows registration'
-  Check (!(Test-Path -LiteralPath $startLink) -and !(Test-Path -LiteralPath $desktopLink)) 'Uninstall removes its shortcuts'
-
-  $quiet=Join-Path $testBase 'no-shortcuts'
-  Check ((Install $quiet @('/NS')) -eq 0) 'Installation without shortcuts succeeds'
-  Check (!(Test-Path -LiteralPath $startLink) -and !(Test-Path -LiteralPath $desktopLink)) '/NS creates no shortcuts'
-  Check ((Uninstall $quiet) -eq 0) 'It uninstalls'
-
-  if($OldSetup) {
-    $oldRoot=Join-Path $testBase 'old\DriveScope'
-    Check ((Run $OldSetup @('/S',"/D=$oldRoot")) -eq 0) 'The earlier Electron version installs'
-    Check (Test-Path $oldKey) 'It is registered'
-    $newRoot=Join-Path $testBase 'new\DriveScope'
-    Check ((Install $newRoot) -eq 0) 'Setup upgrades from the earlier version'
-    Check (!(Test-Path $oldKey)) 'The earlier version is unregistered'
-    Check (!(Test-Path (Join-Path $oldRoot 'resources\app.asar'))) 'The earlier program files are removed'
-    Check (Test-Path (Join-Path $newRoot 'DriveScope.exe')) 'The new version is installed'
-    Check (Test-Path -LiteralPath $settingsSentinel) 'Application data survives the upgrade'
-    Check (Test-Path -LiteralPath $startLink) 'The Start menu shortcut now belongs to the new version'
-    Check ((Uninstall $newRoot) -eq 0) 'The new version uninstalls'
-  }
-
-  if($TauriSetup) {
-    $same=Join-Path $testBase 'same\DriveScope'
-    Check ((Run $TauriSetup @('/S',"/D=$same")) -eq 0) 'The Tauri version installs'
-    $before=(Get-FileHash (Join-Path $same 'DriveScope.exe')).Hash
-    Check ((Install $same) -eq 0) 'Setup upgrades it in place'
-    Check ((Get-FileHash (Join-Path $same 'DriveScope.exe')).Hash -ne $before) 'The program is the new one'
-    Check (@(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object {$_.DisplayName -eq 'DriveScope'}).Count -eq 1) 'Windows lists DriveScope once'
-    Check (Test-Path -LiteralPath $settingsSentinel) 'Application data survives this upgrade'
-    Check ((Uninstall $same) -eq 0) 'It uninstalls'
-  }
-
-  $running=Start-Process -FilePath $portable -PassThru
-  Start-Sleep -Seconds 4
-  Check (!$running.HasExited) 'The portable program starts on its own'
-  Stop-Process -Id $running.Id -Force; $running.WaitForExit(); $running=$null
-  Write-Output 'Installer lifecycle verification passed.'
+  '--- The portable program'
+  $app=Open-App $portable
+  Must (!$app.HasExited) 'It opens on its own'
+  Close-App $app;$app=$null
+  'Setup passed every check.'
 } finally {
-  if($running -and !$running.HasExited) {Stop-Process -Id $running.Id -Force}
-  foreach($dir in $testRoot,(Join-Path $testBase 'no-shortcuts'),(Join-Path $testBase 'new\DriveScope'),(Join-Path $testBase 'same\DriveScope')) {
-    if(Test-Path (Join-Path $dir 'uninstall.exe')) {try {Uninstall $dir | Out-Null} catch {}}
-  }
-  Start-Sleep -Seconds 2
-  Remove-Item -LiteralPath $testBase -Recurse -Force -ErrorAction SilentlyContinue
-  Remove-Item -LiteralPath $settingsSentinel -ErrorAction SilentlyContinue
-  if($madeAppData -and !(Get-ChildItem -LiteralPath $appData -Force)) {Remove-Item -LiteralPath $appData}
+  Close-App $app
+  foreach($file in Get-ChildItem -LiteralPath $base -Recurse -Filter 'uninstall.exe' -ErrorAction SilentlyContinue) {try {$null=Uninstall $file.DirectoryName} catch {}}
+  Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $kept -ErrorAction SilentlyContinue
+  if($real -and $madeAppData -and (Test-Path -LiteralPath $appData)) {Remove-Item -LiteralPath $appData -Recurse}
 }

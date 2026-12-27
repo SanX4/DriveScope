@@ -3,9 +3,8 @@
 What is missing today, roughly in order. No dates are promised; ideas and reports are welcome in
 [issues](https://github.com/SanX4/DriveScope/issues).
 
-## 1. Tidy up after the native window
+## 1. Easier to trust
 
-- Retire `crates/drivescope-tauri`: the file rules both editions share move into a crate of their own.
 - Code signing, so Windows stops warning about the downloads.
 
 ## 2. Find more to clean up

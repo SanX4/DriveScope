@@ -37,7 +37,7 @@ fn days_in(year: u16, month: u16) -> u16 {
         _ => 31,
     }
 }
-/// The same local day and time `months` earlier, as JavaScript's `setMonth` counts: 31 May less 3 months is 3 March.
+/// The same local day and time `months` earlier, counting over the end of a month: 31 May less 3 months is 3 March.
 pub fn months_before(ms: i64, months: u32) -> i64 {
     let mut t = local(ms);
     let at = t.wYear as i64 * 12 + t.wMonth as i64 - 1 - months as i64;
@@ -102,7 +102,7 @@ mod tests {
         assert_eq!(since(at(2025, 12, 25, 8, 0), now), "since Dec 25, 2025");
     }
     #[test]
-    fn months_go_back_like_javascript() {
+    fn months_go_back_over_their_end() {
         assert_eq!(months_before(at(2026, 5, 31, 10, 0), 3), at(2026, 3, 3, 10, 0));
         assert_eq!(months_before(at(2026, 5, 10, 10, 0), 6), at(2025, 11, 10, 10, 0));
         assert_eq!(months_before(at(2026, 1, 10, 10, 0), 12), at(2025, 1, 10, 10, 0));

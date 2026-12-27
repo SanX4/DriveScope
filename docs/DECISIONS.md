@@ -12,8 +12,8 @@ Names, sizes, dates and attributes come from folder listings. What is inside a f
 say what fills a drive, and not reading it is a promise that is easy to check.
 
 ## 3. One scan engine, in Rust
-It asks Windows for whole folder listings at once and runs inside the program. The JavaScript scanner
-of early versions stays in `test/helpers/reference`, where the tests compare the two.
+It asks Windows for whole folder listings at once and runs inside the program. The tests compare it
+with a plain walk of the same folders that shares no code with it.
 
 ## 4. Folder scans, not the file table of the drive
 Reading the NTFS file table directly would be faster and needs administrator rights. DriveScope scans
@@ -28,18 +28,18 @@ like secrets are shown and cannot be recycled. A file that changed since the sca
 opens only a fixed list of Windows pages.
 
 ## 7. Tauri instead of Electron
-Replaced by 8. The same page moved to the WebView2 runtime that is part of Windows, which took the
+Replaced by 8. The page the window showed moved to the WebView2 runtime that is part of Windows, which took the
 setup program from 112 MB to 1.9 MB (1.7.0).
 
 ## 8. A native window, drawn by Slint
 The program draws its own window, so no browser processes run beside it. In a measurement on one
 computer an idle window took 15.8 MB of memory, against 101 MB for 1.7.0 with WebView2. The setup
-program is larger for it, about 3.6 MB. It is the released program from 1.8.0 on. The WebView2
-edition stays in `crates/drivescope-tauri`, because both share the file rules.
+program is larger for it, about 3.6 MB. It is the released program from 1.8.0 on.
 
-## 9. The file rules are shared, not copied
-Both editions compile the same Rust files for everything that touches the disk. Copying them would
-let a safety rule change in one place and not in the other.
+## 9. One language, one edition
+The earlier edition, its page and every script in JavaScript are gone. The program is Rust and Slint, and
+the scripts around it are PowerShell, which every Windows PC has. Building needs no second toolchain, and
+a safety rule exists in one place.
 
 ## 10. Rounded, quiet, and one accent colour
 Panels lie on a plain background and are told apart by shade, not by lines. The earlier pure black
@@ -53,3 +53,8 @@ therefore not taken in.
 DriveScope asks GitHub which version is the latest and says so. It downloads and installs only after a
 click, and the question can be turned off. It uses the HTTP client of Windows, so no network library is
 built in, and there is no update server to run.
+
+## 13. A setup program of our own
+Setup is one script, `installer/DriveScope.nsi`, instead of a bundler's template. It asks where to install,
+says why a folder will not do, never closes a running DriveScope, and leaves files alone that it did not
+put there.

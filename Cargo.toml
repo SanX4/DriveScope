@@ -2,8 +2,7 @@
 resolver = "2"
 members = ["crates/drivescope-app", "crates/drivescope-scan"]
 default-members = ["crates/drivescope-app"]
-# The WebView2 edition keeps its own lock file and build settings.
-exclude = ["crates/drivescope-tauri", "vendor"]
+exclude = ["vendor"]
 
 [profile.dev.package."*"]
 opt-level = 2

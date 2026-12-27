@@ -1,6 +1,5 @@
 //! Scan history: a compact summary of each finished scan, the comparison of two of them, and the one file they are
-//! kept in. The same file, rules and words as `drivescope-tauri/ui/scan-history.js`, `drivescope-tauri/ui/history-store.js` and `drivescope-tauri/ui/history-bars.js`;
-//! `test/vectors/ui.json` holds their recorded answers. Summaries hold folder paths, so they stay on this PC.
+//! kept in, in the format every version has used. `tests/vectors/ui.json` holds answers it must keep giving. Summaries hold folder paths, so they stay on this PC.
 use crate::actions;
 use crate::facts::Type;
 use crate::format;
@@ -437,7 +436,7 @@ mod tests {
     use crate::vectors::{close, ui};
 
     #[test]
-    fn summaries_and_comparisons_match_the_javascript() {
+    fn summaries_and_comparisons_match_the_record() {
         let v = ui();
         let mut entries: Vec<Entry> = Vec::new();
         let mut overviews = v["overviews"].as_array().unwrap().iter();
@@ -476,7 +475,7 @@ mod tests {
         assert!(compared >= 5 && overviews.next().is_none());
     }
     #[test]
-    fn a_damaged_file_is_read_like_the_javascript_reads_it() {
+    fn a_damaged_file_gives_what_can_be_read() {
         for c in ui()["stored"].as_array().unwrap() {
             assert_eq!(stored_json(&sanitize(&c["raw"])), c["out"]);
         }

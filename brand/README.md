@@ -13,9 +13,8 @@ See `preview/kit-board.png` for everything on one sheet.
 | `svg/` | Masters (all shapes, no live text): `symbol` and its small cut, `wordmark`, `horizontal`, `stacked` and `app-icon`, which has its own drawings at 16, 24, 32 and 48 px. |
 | `png/` | The same at fixed sizes with clear backgrounds. The app icon from 16 to 1024 px. |
 | `ico/` | `drivescope.ico` (16 to 256 px) for the Windows programs. |
-| `web/` | `favicon.ico`, `favicon.svg`, touch and manifest icons, `site.webmanifest`, `head-snippet.html`. |
+| `web/` | `favicon.ico`, `favicon.svg`, touch and manifest icons, `site.webmanifest`. |
 | `github/` | `social-preview.png` (1280 x 640), the picture shown when the repository is linked. |
-| `source/` | The scripts that draw all of this and the programs' own icons. Change the numbers there, not the SVGs by hand. |
 
 Each logo comes in four versions:
 
@@ -46,18 +45,15 @@ The icon tile is black with a soft sheen from `#1D1F24` at its top-left corner. 
 
 ## Construction
 
-On a canvas of 256 units the disc is 236 across. Gaps of 14 units cut it around an open square of 40 units, and each corner is rounded with a radius of 9. The blocks are straight lines and arcs only; the numbers are in `source/geometry.js`.
+On a canvas of 256 units the disc is 236 across. Gaps of 14 units cut it around an open square of 40 units, and each corner is rounded with a radius of 9. The blocks are straight lines and arcs only.
 
-## Drawing it again
+## Where it is used
 
-```powershell
-node brand/source/make-kit.js
-```
-
-It needs Node.js, and uses Microsoft Edge to turn the drawings into pictures.
+The SVGs are the masters; the pictures are drawn from them. The program takes its icon from `ico/drivescope.ico`,
+and `installer/art.ps1` draws the pictures of the setup program from `png/`.
 
 ## The name
 
-"DriveScope" is set in Inter SemiBold with slightly tighter spacing and saved as shapes, by `source/wordmark.js`. Inter is by The Inter Project Authors, under the SIL Open Font License 1.1.
+"DriveScope" is set in Inter SemiBold with slightly tighter spacing and saved as shapes. Inter is by The Inter Project Authors, under the SIL Open Font License 1.1.
 
 A trademark search has not been done. Run one (WIPO, EUIPO, USPTO, app stores and a reverse image search) before relying on the name or mark commercially.

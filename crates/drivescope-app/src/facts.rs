@@ -1,5 +1,5 @@
 //! Explains a finished scan: how it compares with what Windows says is used, and which file types take the space.
-//! Same rules as `drivescope-tauri/ui/breakdown.js`; `test/vectors/ui.json` holds its recorded answers.
+//! `tests/vectors/ui.json` holds answers it must keep giving.
 use crate::format::{self, plural};
 use serde_json::Value;
 
@@ -159,7 +159,7 @@ mod tests {
     use crate::vectors::{close, ui};
 
     #[test]
-    fn the_account_matches_the_javascript() {
+    fn the_account_matches_the_record() {
         let v = ui();
         let drive = &v["drive"];
         let cases = v["reconcile"].as_array().unwrap();
@@ -185,7 +185,7 @@ mod tests {
         assert_eq!(with(3).len(), 2);
     }
     #[test]
-    fn file_types_match_the_javascript() {
+    fn file_types_match_the_record() {
         for c in ui()["types"].as_array().unwrap() {
             let s = Stats::read(c);
             let mine = type_shares(&s.types, c["total"].as_u64().unwrap());

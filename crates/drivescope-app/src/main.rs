@@ -1,20 +1,34 @@
-//! DriveScope: a local Windows storage inspector with a native window drawn by Slint. Everything that touches the disk
-//! or Windows, and every safety rule, is shared with the Tauri window (`crates/drivescope-tauri/src`); this program draws and wires.
+//! DriveScope: a local Windows storage inspector with a native window drawn by Slint.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod actions;
+mod apps;
+mod bin;
 mod chart;
+mod drives;
 mod explain;
 mod facts;
 mod format;
 mod history;
+#[cfg(feature = "verify-hooks")]
+mod hooks;
+mod journal;
 mod keep;
 mod lists;
 mod map;
 mod morph;
 mod news;
 mod panels;
+mod paths;
 mod prefs;
+mod protect;
+mod report;
 mod rows;
+mod safety;
+mod scan;
+mod settings;
+mod shell;
+mod state;
 mod sunburst;
 mod system;
 #[cfg(test)]
@@ -25,34 +39,8 @@ mod update;
 #[cfg(test)]
 mod vectors;
 mod when;
+mod winfs;
 mod window;
-
-/// Shared with the Tauri window, unchanged: everything that touches the disk or Windows, and every safety rule.
-macro_rules! shared {
-    ($($(#[$on:meta])* $name:ident $file:literal),* $(,)?) => {$(
-        $(#[$on])*
-        #[allow(dead_code)]
-        #[path = $file]
-        mod $name;
-    )*};
-}
-shared! {
-    actions "../../drivescope-tauri/src/actions.rs",
-    apps "../../drivescope-tauri/src/apps.rs",
-    bin "../../drivescope-tauri/src/bin.rs",
-    drives "../../drivescope-tauri/src/drives.rs",
-    #[cfg(feature = "verify-hooks")] hooks "../../drivescope-tauri/src/hooks.rs",
-    journal "../../drivescope-tauri/src/journal.rs",
-    paths "../../drivescope-tauri/src/paths.rs",
-    protect "../../drivescope-tauri/src/protect.rs",
-    report "../../drivescope-tauri/src/report.rs",
-    safety "../../drivescope-tauri/src/safety.rs",
-    scan "../../drivescope-tauri/src/scan.rs",
-    settings "../../drivescope-tauri/src/settings.rs",
-    shell "../../drivescope-tauri/src/shell.rs",
-    state "../../drivescope-tauri/src/state.rs",
-    winfs "../../drivescope-tauri/src/winfs.rs",
-}
 
 use slint::{ComponentHandle, SharedString, Timer, TimerMode};
 use std::rc::Rc;

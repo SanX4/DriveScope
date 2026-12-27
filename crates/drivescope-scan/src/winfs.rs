@@ -1,6 +1,6 @@
 //! The only module that talks to the operating system.
 //!
-//! Read-only contract, enforced here and checked by `test/native-contract.test.js`:
+//! Read-only contract, enforced here and checked by `tests/contract.rs`:
 //! * Only DIRECTORIES are ever opened. `NtCreateFile` is called with `FILE_DIRECTORY_FILE`, so the
 //!   OS refuses to open a file even if one replaces a folder while a scan is running.
 //! * Access is list-directory + read-attributes. No data access, no write, delete or rename access.
@@ -20,8 +20,8 @@ pub const ATTR_REPARSE_POINT: u32 = 0x400;
 pub const ATTR_CLOUD_MASK: u32 = 0x1000 | 0x40000 | 0x400000;
 const TAG_SYMLINK: u32 = 0xA000_000C;
 const TAG_MOUNT_POINT: u32 = 0xA000_0003;
-/// App execution aliases (the `WindowsApps` shortcuts). Node's `lstat` reports them as symbolic links, so the
-/// JavaScript scanner skips them; the helper does the same to keep the two engines identical.
+/// App execution aliases (the `WindowsApps` shortcuts). They point to a program elsewhere, so they are
+/// skipped like any other link.
 const TAG_APP_EXEC_LINK: u32 = 0x8000_001B;
 
 const FILE_LIST_DIRECTORY: u32 = 0x1;
@@ -459,7 +459,7 @@ fn parse(bytes: &[u8], level: u8, f: &mut impl FnMut(Entry) -> bool) -> io::Resu
                 attrs,
                 size: size.max(0) as u64,
                 allocated: allocated.max(0) as u64,
-                // FILETIME (100 ns since 1601) to milliseconds since 1970, truncated like Node's stat.
+                // FILETIME (100 ns since 1601) to milliseconds since 1970, truncated.
                 modified_ms: write_time.div_euclid(10_000) - 11_644_473_600_000,
                 file_id: u128::from_le_bytes(id.try_into().map_err(|_| invalid())?),
                 reparse_tag: if attrs & ATTR_REPARSE_POINT != 0 { reparse_tag } else { 0 },
@@ -555,7 +555,7 @@ mod tests {
         assert!(!list[2].is_link(), "cloud reparse points are ordinary files");
         assert!(list[2].is_cloud());
         assert!(!list[3].is_link() && list[3].is_dir(), "cloud-sync folders are ordinary folders");
-        assert!(list[4].is_link(), "app execution aliases are links, as Node reports them");
+        assert!(list[4].is_link(), "app execution aliases are links");
     }
 
     #[test]

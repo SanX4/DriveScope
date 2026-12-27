@@ -1,6 +1,6 @@
 //! The folder tree a finished full scan sends (rows `[parent, name, size, files, own bytes, partial]`, row 0 the scan
-//! root named by its full path, parents first) and the tiles of one folder. Same rules as `drivescope-tauri/ui/folder-tree.js` and
-//! `drivescope-tauri/ui/treemap.js`; `test/vectors/map.json` holds their recorded answers.
+//! root named by its full path, parents first) and the tiles of one folder. `tests/vectors/map.json` holds
+//! answers it must keep giving.
 use serde_json::Value;
 use std::cmp::Ordering;
 
@@ -49,7 +49,7 @@ pub struct Tile {
     pub count: u64,
 }
 
-/// Largest first; equal sizes by name in UTF-16 order, as JavaScript compares strings.
+/// Largest first; equal sizes by name in UTF-16 order.
 fn by_size(a: (u64, &str), b: (u64, &str)) -> Ordering {
     b.0.cmp(&a.0).then_with(|| a.1.encode_utf16().cmp(b.1.encode_utf16()))
 }

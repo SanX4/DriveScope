@@ -1,4 +1,4 @@
-//! Sizes, shares and counts as text, the same as the JavaScript interface writes them.
+//! Sizes, shares and counts as text.
 
 /// "0 B", "12 KB", "1.5 GB": 1,024-based, one decimal from megabytes up, halves rounded up.
 pub fn size(n: u64) -> String {

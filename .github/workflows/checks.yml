@@ -12,73 +12,63 @@ concurrency:
   group: checks-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Everything here is Rust and PowerShell, on a Windows machine that is thrown away afterwards.
 jobs:
   test:
-    name: Unit tests (Windows)
+    name: Tests
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26.x
-          cache: npm
-      - name: Tool versions
-        run: |
-          node --version
-          npm --version
-          rustc --version
-          cargo --version
-      - name: Install
-        run: npm ci
-      # The windows-latest image ships Rust with the MSVC toolchain. Building the helper first means
-      # the JavaScript-versus-native parity tests run instead of being skipped.
-      - name: Native helper
-        run: |
-          cargo build --release --locked -p drivescope-scan
-          cargo test --release --locked -p drivescope-scan
-      # DRIVESCOPE_TEST_ISO mounts a small virtual disc (UDF and CDFS) to prove the native helper reads
-      # non-NTFS volumes. Safe on a throwaway runner; opt-in on a developer's desktop.
-      - name: Unit tests
+      # DRIVESCOPE_TEST_ISO and DRIVESCOPE_TEST_VHD add a virtual disc and virtual disks for a moment, to prove that
+      # volumes other than NTFS are read. Slint is compiled from scratch here; unoptimised, the tests build much sooner.
+      - name: Rust tests
+        shell: bash
         env:
           DRIVESCOPE_TEST_ISO: 1
-        run: npm test
-      - name: Rust tests of the WebView2 edition
-        run: cargo test --locked --manifest-path crates/drivescope-tauri/Cargo.toml
-      # Slint is compiled from scratch here; without optimising it the tests build much sooner.
-      - name: Rust tests of the app
-        shell: bash
-        run: cargo test --locked -p drivescope-app --config 'profile.dev.package."*".opt-level=0'
-      # exFAT and FAT32 volumes come from a virtual disk (diskpart), which needs the runner's elevated shell
-      # (a developer's non-elevated shell skips these tests).
-      - name: exFAT and FAT32 volume tests
-        env:
           DRIVESCOPE_TEST_VHD: 1
-        run: node --test test/volumes.test.js
+        run: cargo test --locked --workspace --config 'profile.dev.package."*".opt-level=0'
+      - name: Licence list
+        shell: powershell
+        run: ./installer/third-party-licenses.ps1 -Check
 
-  installer:
-    name: Installer build and lifecycle (Windows)
+  window:
+    name: The real window
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - name: Build with the test hooks
+        run: cargo build --release --locked -p drivescope-app --features verify-hooks
+      - name: Use it, and update it
+        shell: powershell
+        run: ./test/verify-app.ps1 -Pictures pictures
+      - name: Handle it roughly
+        shell: powershell
+        run: ./test/stress.ps1 -Limit 400 -Pictures pictures
+      - uses: actions/upload-artifact@v6
+        if: failure()
         with:
-          node-version: 26.x
-          cache: npm
-      - name: Install
-        run: npm ci
-      - name: Build the WebView2 edition's installer and portable
-        run: npm run build:tauri
-      - name: Interface checks of the WebView2 edition
-        run: npm run verify-ui
-      # The installer test writes per-user registry entries and shortcuts, so it only runs on this
-      # throwaway runner (never on a developer's own account in automation).
-      - name: Installer lifecycle of the WebView2 edition
+          name: pictures
+          path: pictures
+
+  setup:
+    name: Setup and portable
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: NSIS
         shell: powershell
-        run: ./installer/verify-installer.ps1
-      - name: Build the app's installer and portable
-        run: npm run build
-      - name: Installer lifecycle, and the upgrade from the WebView2 edition
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis -y --no-progress }
+      - name: Build the downloads
         shell: powershell
-        run: ./installer/verify-installer.ps1 -Native -TauriSetup (Get-Item release/DriveScope-*-WebView2-Setup.exe).FullName
+        run: ./installer/build.ps1
+      # It adds shortcuts and an entry in Installed apps, so by its own name it only runs on a machine like this one.
+      - name: Install, update, move and remove it
+        shell: powershell
+        run: |
+          $from = 'https://github.com/SanX4/DriveScope/releases/download'
+          $earlier = foreach ($v in '1.7.0', '1.6.1') { $file = "$env:RUNNER_TEMP\DriveScope-$v-Setup.exe"; Invoke-WebRequest "$from/v$v/DriveScope-$v-Setup.exe" -OutFile $file -UseBasicParsing; $file }
+          ./installer/verify-installer.ps1 -Folder release -Earlier $earlier

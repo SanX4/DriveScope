@@ -22,8 +22,7 @@ Only the latest release gets fixes.
 - A report that overwrites an existing file.
 - A setup program or uninstaller that touches files it does not own.
 - An update that installs a file other than the one in this project's release, or without your say.
-- In the WebView2 edition (1.7.0): the page reaching anything beyond its short list of commands, or
-  naming a path that the current scan did not produce.
+- Acting on a path that the current scan did not produce.
 
 ## Good to know
 

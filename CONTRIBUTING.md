@@ -18,14 +18,16 @@ and paths: remove anything you would not want public.
    cargo test --workspace
    ```
 
-   If you touched the scan engine or `crates/drivescope-tauri`, also run its own tests, and the ones
-   that compare the engine with a second scanner. They need Node.js.
+   If you touched the window or setup, also run the checks that use the real ones. They keep to a folder of
+   their own.
 
    ```powershell
-   cargo build --release -p drivescope-scan
-   npm run test:rust
-   npm test
+   cargo build --release -p drivescope-app --features verify-hooks
+   powershell -ExecutionPolicy Bypass -File test\verify-app.ps1
+   powershell -ExecutionPolicy Bypass -File test\stress.ps1
    ```
+
+   `installer\verify-installer.ps1` says at its top how to test setup beside an installed DriveScope.
 
 Rules that decide a review:
 

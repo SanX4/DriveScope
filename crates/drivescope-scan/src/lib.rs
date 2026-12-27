@@ -1,4 +1,3 @@
-//! The DriveScope scan engine as a library. `drivescope-scan.exe` wraps it in a stdin/stdout protocol (for the
-//! contract tests and the benchmark); the desktop app runs it in-process.
+//! The DriveScope scan engine. The app runs it in-process, on threads of its own.
 pub mod engine;
 mod winfs;

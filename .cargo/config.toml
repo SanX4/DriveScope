@@ -1,4 +1,4 @@
-# Link the C runtime into drivescope-scan.exe so it runs on any Windows 10/11 machine without the
-# Visual C++ Redistributable (VCRUNTIME140.dll). installer/package.js verifies this after building.
+# Link the C runtime into DriveScope.exe so it runs on any Windows 10/11 machine without the
+# Visual C++ Redistributable (VCRUNTIME140.dll). installer/build.ps1 verifies this after building.
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]

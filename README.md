@@ -208,7 +208,7 @@ Get DriveScope from the [latest release](https://github.com/SanX4/DriveScope/rel
 
 | File | What it is |
 |---|---|
-| `DriveScope-<version>-Setup.exe` | Installs for your user, without administrator rights. You choose the folder and a desktop shortcut. Settings and history are in `%APPDATA%\DriveScope`; uninstalling keeps them. |
+| `DriveScope-<version>-Setup.exe` | Installs for your user, without administrator rights. You choose the folder and the shortcuts. Settings and history are in `%APPDATA%\DriveScope`; uninstalling keeps them. |
 | `DriveScope-<version>-Portable.exe` | A single file that runs without installing. It uses the same settings folder. |
 | `SHA256SUMS.txt` | Checksums of the files above. |
 
@@ -241,8 +241,8 @@ The [full list](docs/LIMITATIONS.md) says exactly where the edges are.
 
 - **Small and native:** one program of about 12 MB, written in Rust, with a window drawn by [Slint](https://slint.dev). No browser runs behind it: an idle window took about 16 MB of memory where 1.7.0 took about 100 MB, measured on one computer.
 - **A fast scan engine:** it asks Windows for whole folder listings at once. In one measurement a system drive with 843,000 files took about 5 seconds on an SSD; the first scan after a restart takes longer.
-- **Shared file rules:** both windows compile the same code for everything that touches the disk, so a safety rule cannot differ between them.
-- **Tested:** the engine is compared with a second scanner written independently in JavaScript, every text colour is checked for contrast, and setup is installed, upgraded and removed for real on GitHub's machines.
+- **All Rust:** the scan, the file rules, the maps and the window are one program. The scripts that build and test it are PowerShell.
+- **Tested:** the engine is compared with a plain walk of the same folders, the real window is used, resized and pulled about by a script, and setup is installed, updated, moved and removed for real on GitHub's machines.
 
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) describes the layout, [`docs/DESIGN.md`](docs/DESIGN.md) the look, [`docs/DECISIONS.md`](docs/DECISIONS.md) the choices behind both, and [`ROADMAP.md`](ROADMAP.md) what comes next.
 
@@ -256,16 +256,13 @@ cd DriveScope
 cargo run --release
 ```
 
-The first build takes a few minutes. The program is then `target\release\DriveScopeNative.exe`.
+The first build takes a few minutes. The program is then `target\release\DriveScope.exe`.
 
-To make the setup program and the portable file in `release\`, you also need Node.js:
+To make the setup program and the portable file in `release\`, you also need [NSIS](https://nsis.sourceforge.io):
 
 ```powershell
-npm ci
-npm run build
+powershell -ExecutionPolicy Bypass -File installer\build.ps1
 ```
-
-The WebView2 edition of 1.7.0 is in `crates/drivescope-tauri`; `npm run start:tauri` runs it.
 
 Run the tests with `cargo test --workspace`.
 
