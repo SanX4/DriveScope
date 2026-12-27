@@ -1,19 +1,45 @@
 # Changelog
 
-User-facing notes. Versions follow [Semantic Versioning](https://semver.org/).
+What changed for people who use DriveScope, newest first. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+
+Downloads start with 1.6.0. Versions 1.4.0 and 1.5.0 are tags in the source only.
 
 ## [Unreleased]
 
 DriveScope gets a native window, with a pass over the whole interface: bugs, layout, colour and wording, and a faster
 scan. The Recycle Bin rules are unchanged.
 
-### New
+### Added
 
 - **The window is native.** It is drawn by the program itself, so it no longer needs the WebView2 runtime and no browser
   processes run beside it. An idle window took about 16 MB of memory instead of about 100 MB, measured on one computer.
   Settings, scan history and the cleanup log are read as before.
 - **A calmer look:** rounded panels on a dark grey background, one accent colour, and the Inter typeface.
 - Setup adds a short README.txt next to the program.
+
+### Changed
+
+- **Options** is now **Settings** (Ctrl+comma), wider and in three pages. New: scan when DriveScope opens, open with the
+  drive used last, the page to show when a scan ends, an accent colour, the size of everything, less movement, restore
+  defaults, and buttons for the data folder and the cleanup log. The scan mode is remembered.
+- Explanations no longer stand on the page. A small "i" next to a heading, a list or the map opens them in a panel.
+- **Overview** has two columns: what is on the drive now, and what changed. A bar shows how much of the used space the
+  scan accounts for.
+- **Explained** shows each finding as a card with its kind and advice, which opens and closes smoothly.
+- Scans of a local NTFS drive open folders by their file ID, which Windows can do side by side. What is read, and the
+  checks against links, are the same.
+- Capacity and privacy are each said once, so the figures start higher on the page. Free space is the largest figure.
+- The bar that stays on screen while you scroll holds only the tabs and filters, and is much shorter.
+- The result of a cleanup appears directly under the list, and the bar under the list appears only where it has an
+  action.
+- **Stop scan** is no longer styled like **Scan drive**. With a folder chosen the button says **Scan folder**.
+- One type and spacing scale, with no text under 12 px, and aligned card and table edges.
+- Plainer wording: "Over 200 MB" and "10 MB or more" in the size filter, "Free space", "could not be read",
+  **Open Installed apps**. The reasons under "Where the space went" are a list.
+- The **Explained** tag on a row is no longer green, which means "Safe to clear". The hibernation file is marked
+  "Windows can clear it".
+- The maps explain the dashed edge when one is shown.
 
 ### Fixed
 
@@ -35,29 +61,6 @@ scan. The Recycle Bin rules are unchanged.
 - In Windows contrast themes the drive, file type and history bars stay visible, and pressed buttons are marked.
 - Keyboard focus is visible on expandable rows and is not hidden under the sticky header.
 
-### Changed
-
-- **Options** is now **Settings** (Ctrl+comma), wider and in three pages. New: scan when DriveScope opens, open with the
-  drive used last, the page to show when a scan ends, an accent colour, the size of everything, less movement, restore
-  defaults, and buttons for the data folder and the cleanup log. The scan mode is remembered.
-- Explanations no longer stand on the page. A small "i" next to a heading, a list or the map opens them in a panel.
-- **Overview** has two columns: what is on the drive now, and what changed. A bar shows how much of the used space the
-  scan accounts for.
-- **Explained** shows each finding as a card with its kind and advice, which opens and closes smoothly.
-- Scans of a local NTFS drive open folders by their file ID, which Windows can do side by side. What is read, and the
-  checks against links, are the same.
-- Capacity and privacy are each said once, so the figures start higher on the page. Free space is the largest figure.
-- The bar that stays on screen while you scroll holds only the tabs and filters, and is much shorter.
-- The result of a cleanup appears directly under the list, and the bar under the list appears only where it has an
-  action.
-- **Stop scan** is no longer styled like **Scan drive**. With a folder chosen the button says **Scan folder**.
-- One type and spacing scale, with no text under 11 px, and aligned card and table edges.
-- Plainer wording: "Over 200 MB" and "10 MB or more" in the size filter, "Free space", "could not be read",
-  **Open Installed apps**. The reasons under "Where the space went" are a list.
-- The **Explained** tag on a row is no longer green, which means "Safe to clear". The hibernation file is marked
-  "Windows can clear it".
-- The maps explain the dashed edge when one is shown.
-
 ## [1.7.0] - 2026-12-19
 
 Minor release: the same app in a much smaller package. Settings, exclusions and scan history are read as before.
@@ -65,7 +68,7 @@ Minor release: the same app in a much smaller package. Settings, exclusions and 
 ### Much smaller downloads
 
 - DriveScope now runs on Tauri and the WebView2 runtime that is part of Windows, instead of Electron. The setup program
-  is about 1.9 MB instead of 103 MB, and the portable file about 7 MB instead of 103 MB.
+  is about 1.9 MB instead of 112 MB, and the portable file about 7 MB instead of 112 MB.
 - It looks and works as before. Settings, exclusions, scan history and the cleanup log are read from the same folder.
 - Setup removes an earlier DriveScope before installing. The new default folder is `%LOCALAPPDATA%\DriveScope`.
 - The sunburst or treemap choice starts again from the default once.
@@ -84,7 +87,7 @@ Patch release: a darker look and interface fixes. Settings, exclusions and scan 
 - In the sunburst, a folder's own files are labelled "Files" instead of a cut-off "Files in t…".
 - On narrow windows the six result tabs take two rows and the folder path no longer squeezes against its buttons.
 
-## [1.6.0] - 2026-11-24
+## [1.6.0] - 2026-11-25
 
 Minor release: new views and no breaking changes. Settings, exclusions and scan history are read as before.
 
@@ -337,3 +340,10 @@ Minor release: new capabilities, no breaking changes, installs over 1.3.1.
 - **Licensed under Apache-2.0** (`LICENSE`, `NOTICE`; `license` fields in `package.json` and the helper's
   `Cargo.toml`).
 - The installer test scripts read the version from `package.json` instead of hard-coding it.
+
+[Unreleased]: https://github.com/SanX4/DriveScope/compare/v1.7.0...main
+[1.7.0]: https://github.com/SanX4/DriveScope/compare/v1.6.1...v1.7.0
+[1.6.1]: https://github.com/SanX4/DriveScope/compare/v1.6.0...v1.6.1
+[1.6.0]: https://github.com/SanX4/DriveScope/compare/v1.5.0...v1.6.0
+[1.5.0]: https://github.com/SanX4/DriveScope/compare/v1.4.0...v1.5.0
+[1.4.0]: https://github.com/SanX4/DriveScope/tree/v1.4.0

@@ -29,7 +29,7 @@ opens only a fixed list of Windows pages.
 
 ## 7. Tauri instead of Electron
 Replaced by 8. The same page moved to the WebView2 runtime that is part of Windows, which took the
-setup program from 103 MB to 1.9 MB (1.7.0).
+setup program from 112 MB to 1.9 MB (1.7.0).
 
 ## 8. A native window, drawn by Slint
 The program draws its own window, so no browser processes run beside it. In a measurement on one

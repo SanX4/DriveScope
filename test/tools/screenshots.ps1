@@ -1,9 +1,11 @@
 # Takes the pictures in docs/images: the real program showing a made-up drive.
 #   cargo build --release -p drivescope-app --features verify-hooks
 #   powershell -ExecutionPolicy Bypass -File test/tools/screenshots.ps1 -Demo F:\Data
+# With -Film and the path of ffmpeg.exe it records the short film at the top of the README instead (no sound):
+#   ... -Demo F:\Data -Film docs\video\drivescope.mp4 -Ffmpeg C:\path\to\ffmpeg.exe
 # The files of the made-up drive are sparse, so they take no space. The folder must not exist; it is removed at the end.
 # The window opens on the second monitor when there is one. Your own settings and history are not touched.
-param([Parameter(Mandatory)][string]$Demo, [string]$Exe, [string]$Out)
+param([Parameter(Mandatory)][string]$Demo, [string]$Exe, [string]$Out, [string]$Film, [string]$Ffmpeg = 'ffmpeg')
 $root = Resolve-Path "$PSScriptRoot\..\.."
 if (-not $Exe) { $Exe = "$root\target\release\DriveScopeNative.exe" }
 if (-not $Out) { $Out = "$root\docs\images" }
@@ -32,13 +34,47 @@ public class W {
  }
 }
 "@
+if ($Film) { Add-Type -ReferencedAssemblies System.Drawing @"
+using System; using System.Diagnostics; using System.Drawing; using System.Drawing.Drawing2D; using System.Drawing.Imaging; using System.Runtime.InteropServices; using System.Threading;
+// Photographs one window 30 times a second, draws a pointer on it and hands the pictures to ffmpeg. Nothing else on the screen is seen.
+public class Rec {
+ [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rt, B; }
+ [StructLayout(LayoutKind.Sequential)] public struct Pt { public int X, Y; }
+ [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
+ [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out R r);
+ [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref Pt p);
+ [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
+ static volatile bool on; static Thread th; static Stopwatch w = Stopwatch.StartNew(); static double fx, fy, tx, ty, t0, press = -9; static object gate = new object(); public static int Frames, Late; public static string Error;
+ static double K() { double k = Math.Min(1, Math.Max(0, (w.Elapsed.TotalSeconds - t0) / .55)); return k < .5 ? 4 * k * k * k : 1 - Math.Pow(2 - 2 * k, 3) / 2; }
+ public static void Go(IntPtr h, double sx, double sy) { Pt p = new Pt(); ClientToScreen(h, ref p); lock (gate) { double k = K(); fx += (tx - fx) * k; fy += (ty - fy) * k; tx = sx - p.X; ty = sy - p.Y; t0 = w.Elapsed.TotalSeconds; } }
+ public static void Press() { press = w.Elapsed.TotalSeconds; }
+ public static void Start(IntPtr h, string ffmpeg, string file) {
+  R r; GetClientRect(h, out r); int W = r.Rt & ~1, H = r.B & ~1; fx = tx = W * .62; fy = ty = H * .6; on = true;
+  ProcessStartInfo i = new ProcessStartInfo(ffmpeg, "-hide_banner -loglevel error -y -f rawvideo -pix_fmt bgra -s " + W + "x" + H + " -r 30 -i - -vf scale=out_color_matrix=bt709:out_range=tv,format=yuv420p -c:v libx264 -preset medium -crf 19 -colorspace bt709 -color_primaries bt709 -color_trc bt709 -movflags +faststart \"" + file + "\""); i.UseShellExecute = false; i.RedirectStandardInput = true; i.CreateNoWindow = true;
+  Process f = Process.Start(i);
+  th = new Thread(delegate() { try { SetThreadDpiAwarenessContext(new IntPtr(-4)); byte[] raw = new byte[W * H * 4]; double begin = w.Elapsed.TotalSeconds;
+   using (Bitmap b = new Bitmap(W, H, PixelFormat.Format32bppRgb)) using (SolidBrush white = new SolidBrush(Color.White)) using (Pen edge = new Pen(Color.FromArgb(20, 22, 28), 1.6f)) {
+    edge.LineJoin = LineJoin.Round;
+    while (on) {
+     using (Graphics g = Graphics.FromImage(b)) { IntPtr dc = g.GetHdc(); PrintWindow(h, dc, 3); g.ReleaseHdc(dc); double x, y; lock (gate) { double k = K(); x = fx + (tx - fx) * k; y = fy + (ty - fy) * k; }
+      double q = w.Elapsed.TotalSeconds - press; g.SmoothingMode = SmoothingMode.AntiAlias;
+      if (q < .4) { float s = (float)(8 + q * 60); using (SolidBrush ring = new SolidBrush(Color.FromArgb((int)(110 * (1 - q / .4)), 143, 168, 255))) g.FillEllipse(ring, (float)x - s, (float)y - s, 2 * s, 2 * s); }
+      PointF[] a = { new PointF(0, 0), new PointF(0, 17), new PointF(3.9f, 13.4f), new PointF(6.6f, 19.6f), new PointF(9.3f, 18.4f), new PointF(6.6f, 12.4f), new PointF(12, 12) }; for (int j = 0; j < a.Length; j++) a[j] = new PointF((float)x + a[j].X * 1.4f, (float)y + a[j].Y * 1.4f); g.FillPolygon(white, a); g.DrawPolygon(edge, a); }
+     BitmapData d = b.LockBits(new Rectangle(0, 0, W, H), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb); Marshal.Copy(d.Scan0, raw, 0, raw.Length); b.UnlockBits(d);
+     int due = Math.Max(1, (int)((w.Elapsed.TotalSeconds - begin) * 30) + 1 - Frames); if (due > 1) Late += due - 1; for (int n = 0; n < due; n++) f.StandardInput.BaseStream.Write(raw, 0, raw.Length); Frames += due;
+     double left = begin + Frames / 30.0 - w.Elapsed.TotalSeconds; if (left > 0) Thread.Sleep((int)(left * 1000)); } } } catch (Exception e) { Error = e.ToString(); } finally { f.StandardInput.Close(); f.WaitForExit(); } }); th.Start(); }
+ public static void Stop() { on = false; if (th != null) th.Join(); }
+}
+"@ }
 [void][W]::SetThreadDpiAwarenessContext([IntPtr](-4)); $m = [W]::Place()
 $day = (Get-Date).Date.AddHours(10)
 function New-Demo([string]$path, [double]$gb, [int]$age = 30) { [W]::Sparse("$Demo\$path", [long]($gb * 1GB), $day.AddDays(-$age)) }
 
 $data = Join-Path ([IO.Path]::GetTempPath()) "drivescope-pictures-$PID"
 $env:DRIVESCOPE_DATA_DIR = $data; $env:DRIVESCOPE_TEST_ROOT = $Demo
-$app = $null
+$app = $null; $filming = $false; $any = 'Button|TabItem|RadioButton|ListItem|CheckBox'
+# What the film shows: the name of a control, its kind, and how long to look at the result
+$FilmSteps = @(@('Users*', 'Button', 900), @($Demo, 'Button', 500), @('Treemap', $any, 900), @('Overview', 'TabItem', 1900), @('Files*', 'TabItem', 900), @('Select Laptop 2026-08.zip*', $any, 100), @('Select Album.zip*', $any, 1000), @('Explained*', 'TabItem', 700), @('*Docker disk*', $any, 1800))
 try {
   New-Item -ItemType Directory $data | Out-Null
   $old = @{
@@ -74,6 +110,7 @@ try {
   function Invoke-Named([string]$like, [string]$kind = 'Button|TabItem|RadioButton|ListItem|CheckBox') {
     foreach ($i in 1..20) { $e = Get-Named $like $kind; if ($e) { break }; Start-Sleep -Milliseconds 250 }
     if (-not $e) { throw "Not on screen: $like (window $h, closed $($app.HasExited), sees: $(($A::FromHandle($h).FindAll('Descendants', $anything) | ForEach-Object { $_.Current.Name }) -join '; '))" }
+    if ($filming) { $b = $e.Current.BoundingRectangle; [Rec]::Go($h, $b.X + [Math]::Min($b.Width / 2, 420), $b.Y + $b.Height / 2); Start-Sleep -Milliseconds 650; [Rec]::Press() }
     $p = $null
     foreach ($t in [Windows.Automation.InvokePattern], [Windows.Automation.TogglePattern], [Windows.Automation.SelectionItemPattern]) { if ($e.TryGetCurrentPattern($t::Pattern, [ref]$p)) { if ($p -is [Windows.Automation.InvokePattern]) { $p.Invoke() } elseif ($p -is [Windows.Automation.TogglePattern]) { $p.Toggle() } else { $p.Select() }; Start-Sleep -Milliseconds 1300; return } }
     if ($e.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$p)) { $p.Expand(); Start-Sleep -Milliseconds 1300; return }
@@ -98,6 +135,15 @@ try {
   New-Demo 'Videos\Screen recordings\Demo take 4.mkv' 13.9 1; New-Demo 'Projects\api\target\release\deps.bin' 6.2 1; New-Demo 'Users\Sam\Downloads\Course videos.zip' 8.4 2
   Remove-Item -LiteralPath "$Demo\Backups\Phone.tar.gz"
   Start-App 600773000000
+  if ($Film) {
+    $Film = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Film); New-Item -ItemType Directory -Force (Split-Path $Film) | Out-Null
+    Invoke-Named 'Full scan*'
+    $filming = $true; [Rec]::Start($h, $Ffmpeg, $Film); Start-Sleep -Milliseconds 700
+    Invoke-Named 'Scan drive' 'Button'; Start-Sleep -Milliseconds 1700
+    foreach ($step in $FilmSteps) { Invoke-Named $step[0] $step[1]; Start-Sleep -Milliseconds $step[2] }
+    [Rec]::Stop(); if ([Rec]::Error) { throw [Rec]::Error }
+    "  $Film ($([Rec]::Frames) pictures, $([Rec]::Late) repeated)"; Stop-App; return
+  }
   Start-Scan; Save-Picture 'map'
   Invoke-Named 'Treemap'; Save-Picture 'treemap'
   Invoke-Named 'Sunburst'
@@ -111,6 +157,7 @@ try {
   Invoke-Named 'Settings' 'Button'; Invoke-Named 'Look' 'TabItem'; Save-Picture 'settings'
   Stop-App
 } finally {
+  if ($filming) { [Rec]::Stop() }
   if ($app -and -not $app.HasExited) { $app.Kill(); $app.WaitForExit() }
   if (Test-Path $Demo) { Remove-Item -Recurse -Force -LiteralPath $Demo }
   if (Test-Path $data) { Remove-Item -Recurse -Force -LiteralPath $data }

@@ -33,6 +33,14 @@
 <br>
 
 <p align="center">
+  <a href="docs/video/drivescope.mp4?raw=true"><img src="docs/images/drivescope.webp" alt="Moving preview of the DriveScope video: a drive is scanned, a folder is opened on the map, then the treemap, what changed since the last scan, two files selected for the Recycle Bin, and a Docker disk explained" width="100%"></a>
+  <br>
+  <a href="docs/video/drivescope.mp4?raw=true"><b>⬇ Download the video</b></a> <sub>(MP4, 31 seconds, 1.1 MB, no sound; the real app on a made-up drive)</sub>
+</p>
+
+<br>
+
+<p align="center">
   <img src="docs/images/map.png" alt="DriveScope showing a demo drive as a sunburst map, with the drive at the left and the folders and their sizes at the right" width="100%">
   <br>
   <sub>A full scan of a drive, drawn as rings of folders.<br>
